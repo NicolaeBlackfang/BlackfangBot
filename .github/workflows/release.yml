@@ -1,0 +1,55 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: ModBot/package-lock.json
+
+      - name: Set up Java 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '25'
+
+      - name: Install ModBot dependencies
+        working-directory: ModBot
+        run: npm ci
+
+      - name: Build ModBot-Manager (Linux x86_64)
+        run: cargo build --release --manifest-path ModBot-Manager/Cargo.toml
+
+      - name: Build AntiBot jar
+        run: |
+          chmod +x AntiBot/gradlew
+          ./AntiBot/gradlew -p AntiBot build --no-daemon
+
+      - name: Package release artifacts
+        run: bash scripts/package-release.sh
+
+      - name: Attach artifacts to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          body_path: CHANGELOG.md
+          files: |
+            dist/*
+          fail_on_unmatched_files: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -1,0 +1,28 @@
+# Secrets and local configuration
+.env
+.env.*
+!.env.example
+bots.json
+
+# Logs and generated, machine-specific reports
+*.log
+/ModBot/mods-info/
+
+# Dependencies and build output
+node_modules/
+target/
+/dist/
+*.jar
+# Keep the Gradle wrapper jar so `./gradlew` works after cloning.
+!/AntiBot/gradle/wrapper/gradle-wrapper.jar
+/AntiBot/build/
+/AntiBot/.gradle/
+
+# OS and editor junk
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
+*~

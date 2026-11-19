@@ -1,0 +1,54 @@
+# Maintainer: local user
+pkgname=modbot-manager
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Rust/egui desktop manager for the ModBot project"
+arch=('x86_64')
+url="local"
+license=('MIT')
+depends=('nodejs' 'npm' 'hicolor-icon-theme')
+makedepends=('rust' 'cargo')
+source=()
+
+build() {
+  cd "$startdir"
+  cargo build --release --locked
+}
+
+package() {
+  install -Dm755 "$startdir/target/release/$pkgname" "$pkgdir/usr/bin/$pkgname"
+  install -Dm644 "$startdir/README.md" "$pkgdir/usr/share/doc/$pkgname/README.md"
+  install -Dm644 "$startdir/assets/modbot-manager.desktop" \
+    "$pkgdir/usr/share/applications/modbot-manager.desktop"
+  # The packaged desktop entry must not depend on PATH. Expand the generic
+  # template to the absolute system binary path.
+  sed -i \
+    -e 's|^Exec=.*|Exec=/usr/bin/modbot-manager|' \
+    -e 's|^TryExec=.*|TryExec=/usr/bin/modbot-manager|' \
+    "$pkgdir/usr/share/applications/modbot-manager.desktop"
+  if ! grep -q '^TryExec=' "$pkgdir/usr/share/applications/modbot-manager.desktop"; then
+    sed -i '/^Exec=/a TryExec=/usr/bin/modbot-manager' \
+      "$pkgdir/usr/share/applications/modbot-manager.desktop"
+  fi
+  install -Dm644 "$startdir/assets/modbot-manager.svg" \
+    "$pkgdir/usr/share/icons/hicolor/scalable/apps/modbot-manager.svg"
+}
+
+post_install() {
+  cat <<'EOF'
+
+ModBot Manager installed.
+
+Keep the separate ModBot project folder on this machine; the manager does not
+bundle it. Before starting bots, install ModBot's own dependencies once:
+
+  cd "/path/to/Minecraft scripts/ModBot"
+  npm install
+
+The desktop entry starts /usr/bin/modbot-manager directly, so it does not
+depend on PATH. The manager finds ModBot via the "ModBot folder" setting or the
+MODBOT_DIR environment variable. If ModBot is not in the default relative
+location, set MODBOT_DIR in the launcher environment (for example in a local
+desktop-entry override). No absolute source path is compiled into the binary.
+EOF
+}

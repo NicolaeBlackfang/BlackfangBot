@@ -1,0 +1,25 @@
+{
+  "name": "modbot",
+  "version": "0.1.0",
+  "description": "A mineflayer-style Node.js library for connecting to modded Minecraft servers.",
+  "main": "index.js",
+  "scripts": {
+    "test": "node tests/smoke.js",
+    "bot": "node scripts/run-bot.js",
+    "fleet": "node scripts/run-fleet.js",
+    "scan-mods": "node scripts/scan-mods.js",
+    "test:remote": "node scripts/remote-test.js"
+  },
+  "license": "MIT",
+  "private": true,
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "minecraft-data": "^3.0.0",
+    "minecraft-protocol": "^1.68.0"
+  },
+  "devDependencies": {
+    "prismarine-nbt": "^2.0.0"
+  }
+}
