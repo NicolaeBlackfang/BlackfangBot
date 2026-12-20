@@ -1,8 +1,0 @@
-[Desktop Entry]
-Name=ModBot Manager
-Comment=Start and monitor Minecraft test bots
-Exec=modbot-manager
-Icon=modbot-manager
-Terminal=false
-Type=Application
-Categories=Game;Utility;

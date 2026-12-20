@@ -39,6 +39,13 @@ function stripFormatting (text) {
   return String(text || '').replace(/§./g, '')
 }
 
+/** Parse BOT_AUTH_ENABLED-style values; anything unset means enabled. */
+function authEnabledFromEnv (env = process.env) {
+  const value = env && env.BOT_AUTH_ENABLED
+  if (value === undefined || value === null || value === '') return true
+  return !['0', 'false', 'no', 'off', 'disabled'].includes(String(value).trim().toLowerCase())
+}
+
 function looksLikePrompt (text, pattern) {
   const clean = stripFormatting(text)
   if (!pattern || !pattern.test(clean)) return false
@@ -94,6 +101,20 @@ function createAuthController (bot, options) {
     replySeen: false
   }
 
+  // BOT_AUTH_ENABLED=0 (or auth.enabled=false) turns off chat authentication
+  // entirely: no /register or /login is sent, even if a password is present.
+  const enabled = options.authEnabled !== false && config.enabled !== false
+  if (!enabled) {
+    state.reason = 'disabled'
+    return {
+      enabled: false,
+      state,
+      registerPattern,
+      loginPattern,
+      dispose () {}
+    }
+  }
+
   function onChat (entry) {
     const text = typeof entry.message === 'string' ? entry.message : String(entry.message || '')
 
@@ -127,6 +148,7 @@ function createAuthController (bot, options) {
   bot.on('chat', onChat)
 
   return {
+    enabled: true,
     state,
     registerPattern,
     loginPattern,
@@ -139,6 +161,7 @@ function createAuthController (bot, options) {
 module.exports = {
   resolveAuthMode,
   createAuthController,
+  authEnabledFromEnv,
   DEFAULT_REGISTER_PATTERN,
   DEFAULT_LOGIN_PATTERN
 }

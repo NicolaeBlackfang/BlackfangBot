@@ -3,6 +3,10 @@
 const { EventEmitter } = require('events')
 const Bot = require('./bot')
 const { createLogger } = require('./logUtil')
+const {
+  normalizeBehaviorSettings,
+  parseBehaviorSettings
+} = require('./behaviors')
 
 const DEFAULT_MAX_BOTS = 20
 const DEFAULT_STAGGER_MS = 2000
@@ -88,6 +92,18 @@ function resolveBotEntries (options = {}, env = process.env) {
   return normalized
 }
 
+/** Parse the optional bots.json file without letting a bad file crash startup. */
+function parseBotsFile (text) {
+  if (typeof text !== 'string' || text.trim() === '') return undefined
+  const parsed = JSON.parse(text)
+  const bots = Array.isArray(parsed) ? parsed : (parsed && parsed.bots)
+  if (bots === undefined || bots === null) return undefined
+  if (!Array.isArray(bots)) {
+    throw new TypeError('bots.json must be an array or an object with a "bots" array')
+  }
+  return bots
+}
+
 function extractPassword (options) {
   if (options.auth && typeof options.auth === 'object' && !Array.isArray(options.auth)) {
     return options.auth.password
@@ -127,6 +143,7 @@ function buildBotOptions (options, entry, password) {
     registerPattern: options.registerPattern,
     loginPattern: options.loginPattern,
     hideErrors: options.hideErrors,
+    behaviors: options.behaviors,
     ...(options.botOptions || {})
   }
 
@@ -250,7 +267,13 @@ class Fleet extends EventEmitter {
 function createFleet (options = {}) {
   const entries = resolveBotEntries(options)
   const password = extractPassword(options)
-  const fleet = new Fleet(options, entries, password)
+  const fleetOptions = {
+    ...options,
+    behaviors: options.behaviors === undefined
+      ? parseBehaviorSettings(options.env || process.env)
+      : normalizeBehaviorSettings(options.behaviors)
+  }
+  const fleet = new Fleet(fleetOptions, entries, password)
   if (options.autoStart !== false) fleet.start()
   return fleet
 }
@@ -258,6 +281,7 @@ function createFleet (options = {}) {
 module.exports = {
   createFleet,
   Fleet,
+  parseBotsFile,
   resolveBotEntries,
   validateBotName,
   DEFAULT_MAX_BOTS,

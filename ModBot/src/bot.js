@@ -9,6 +9,11 @@ const { resolveAddress } = require('./address')
 const { resolveAuthMode, createAuthController } = require('./auth')
 const { componentToText, componentToJsonText } = require('./chatUtil')
 const { createHandshake } = require('./handshake')
+const {
+  BehaviorController,
+  normalizeBehaviorSettings,
+  parseBehaviorSettings
+} = require('./behaviors')
 
 const DEFAULTS = {
   host: 'localhost',
@@ -36,6 +41,10 @@ class Bot extends EventEmitter {
    * @param {RegExp|string} [options.loginPattern] - Override the login prompt
    *   matcher (default `/\/login/i`).
    * @param {object} [options.mods] - Loader and required mod list.
+   * @param {object} [options.behaviors] - Parsed jump/roam/greet settings. When
+   *   omitted, the BOT_* behavior environment variables are parsed.
+   * @param {object} [options.env] - Environment-like object used when
+   *   `options.behaviors` is omitted (defaults to `process.env`).
    */
   constructor (options = {}) {
     super()
@@ -80,11 +89,23 @@ class Bot extends EventEmitter {
 
     this.handshake = createHandshake(this._client, this.options.mods)
     this.handshake.start()
+
+    const behaviorSettings = this.options.behaviors === undefined
+      ? parseBehaviorSettings(this.options.env || process.env)
+      : normalizeBehaviorSettings(this.options.behaviors)
+    this.behaviorSettings = behaviorSettings
+    this.behaviors = new BehaviorController(this, behaviorSettings)
+    this.behaviors.start()
   }
 
   /** Read-only copy of the bot's current position. */
   get position () {
     return { x: this._position.x, y: this._position.y, z: this._position.z }
+  }
+
+  /** True when the protocol client is in the play state. */
+  isInPlay () {
+    return Boolean(this._client && this._client.state === 'play')
   }
 
   /** Send a chat message (or a slash command, which starts with '/'). */
@@ -99,6 +120,7 @@ class Bot extends EventEmitter {
 
   /** Disconnect from the server. */
   quit (reason = 'ModBot quitting') {
+    if (this.behaviors) this.behaviors.stop()
     this._client.end(reason)
   }
 
@@ -125,6 +147,14 @@ class Bot extends EventEmitter {
 
   _wireClientEvents () {
     const client = this._client
+
+    // Servers using Polymer (and some proxies) send `ping` packets during the
+    // configuration phase and wait for matching `pong` packets before letting
+    // the client into the world. minecraft-protocol does not answer these for
+    // us, so without this handler a bot stays stuck at `configuration`.
+    client.on('ping', (packet) => {
+      if (packet && packet.id !== undefined) client.write('pong', { id: packet.id })
+    })
 
     client.on('playerJoin', () => {
       this._joined = true

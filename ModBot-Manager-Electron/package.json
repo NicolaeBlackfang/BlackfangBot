@@ -1,0 +1,31 @@
+{
+  "name": "modbot-manager",
+  "productName": "ModBot Manager",
+  "version": "0.2.0",
+  "description": "Desktop manager for ModBot (Electron + React + TypeScript)",
+  "main": ".vite/build/main.js",
+  "private": true,
+  "license": "MIT",
+  "author": "Nicolae Blackfang",
+  "scripts": {
+    "start": "npm run build && electron .",
+    "build": "node scripts/build.mjs",
+    "package": "npm run build && node scripts/package-linux-zip.mjs",
+    "make": "npm run package",
+    "lint": "tsc --noEmit"
+  },
+  "dependencies": {
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@electron/get": "^3.1.0",
+    "@types/node": "^22.10.2",
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^4.3.4",
+    "electron": "33.2.1",
+    "typescript": "^5.7.2",
+    "vite": "^5.4.11"
+  }
+}

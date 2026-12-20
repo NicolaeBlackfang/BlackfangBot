@@ -5,6 +5,7 @@ const mc = require('minecraft-protocol')
 const nbt = require('prismarine-nbt')
 
 const { createFleet, resolveBotEntries } = require('../')
+const { resolveBotList } = require('../src/fleetSources')
 
 const FAKE_PASSWORD = 'localfakepw' // never the real server password
 
@@ -39,6 +40,15 @@ function runEnvTests () {
 
   const raised = resolveBotEntries({ maxBots: 30 }, { BOT_COUNT: '25' })
   assert.strictEqual(raised.length, 25)
+
+  const stale = [{ username: 'OldStaleName' }]
+  assert.deepStrictEqual(
+    resolveBotList({ BOT_NAMES: 'Fresh1,Fresh2' }, stale),
+    { source: 'env', bots: undefined },
+    'BOT_NAMES must beat a stale bots.json'
+  )
+  assert.deepStrictEqual(resolveBotList({}, stale), { source: 'bots.json', bots: stale })
+  assert.deepStrictEqual(resolveBotList({}, undefined), { source: 'env', bots: undefined })
 
   console.log('fleet env parsing tests passed')
 }

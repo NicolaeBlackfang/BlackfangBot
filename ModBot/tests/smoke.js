@@ -5,10 +5,15 @@ const mc = require('minecraft-protocol')
 const nbt = require('prismarine-nbt')
 const { createBot } = require('../')
 const { resolveVersion } = require('../src/version')
+const { authEnabledFromEnv } = require('../src/auth')
+const { componentToText } = require('../src/chatUtil')
 const { runAddressTests } = require('./address')
 const { runFleetTests } = require('./fleet')
 const { runModsTests } = require('./mods')
 const { runHandshakeConfigTests } = require('./handshakeConfig')
+const { runBehaviorTests } = require('./behaviors')
+const { runControlTests } = require('./control')
+const { runInteractiveTests } = require('./interactive')
 
 const FAKE_PASSWORD = 'localfakepw' // used only by local tests, never the real password
 
@@ -18,6 +23,20 @@ async function coreUnitTests () {
   assert.strictEqual(resolved.protocolVersion, 775)
   assert.strictEqual(resolved.clientVersion, '26.1')
   assert.strictEqual(resolved.normalized, true)
+  assert.strictEqual(authEnabledFromEnv({}), true)
+  assert.strictEqual(authEnabledFromEnv({ BOT_AUTH_ENABLED: '0' }), false)
+  assert.strictEqual(authEnabledFromEnv({ BOT_AUTH_ENABLED: 'false' }), false)
+  assert.strictEqual(authEnabledFromEnv({ BOT_AUTH_ENABLED: '1' }), true)
+  assert.strictEqual(
+    componentToText({
+      type: 'compound',
+      value: {
+        translate: { type: 'string', value: 'multiplayer.player.joined' },
+        with: { type: 'list', value: { type: 'compound', value: [{ text: { type: 'string', value: 'ChatPair2' } }] } }
+      }
+    }),
+    'multiplayer.player.joined'
+  )
 
   const bot = createBot({ username: 'UnitBot', host: '127.0.0.1', port: 1 })
   bot.on('error', () => {})
@@ -218,12 +237,111 @@ async function runIntegrationTest ({ listenPort, botOptions, label, expectHandsh
   console.log(`${label} passed`, received)
 }
 
+// Polymer-style configuration handshake: the server sends `ping` and waits for
+// `pong` before continuing. The bot must answer or it never reaches play.
+async function runPingPongTest () {
+  const server = mc.createServer({
+    'online-mode': false,
+    host: '127.0.0.1',
+    port: 0,
+    version: '26.1',
+    hideErrors: true
+  })
+  await new Promise((resolve, reject) => {
+    server.once('listening', resolve)
+    server.once('error', reject)
+  })
+
+  const pongs = []
+  server.on('playerJoin', (client) => {
+    client.on('pong', packet => pongs.push(packet.id))
+    client.write('ping', { id: 595830 })
+    client.write('ping', { id: 595830 })
+  })
+
+  const bot = createBot({
+    username: 'PingBot',
+    host: '127.0.0.1',
+    port: server.socketServer.address().port,
+    version: '26.1.2',
+    auth: 'offline'
+  })
+  bot.on('error', err => { throw err })
+
+  await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      bot.quit('ping/pong timeout')
+      reject(new Error(`ping/pong timed out; pongs=${JSON.stringify(pongs)}`))
+    }, 6000)
+    server.on('playerJoin', client => {
+      client.on('pong', () => {
+        if (pongs.length >= 2) {
+          clearTimeout(timer)
+          setTimeout(() => bot.quit('ping/pong complete'), 100)
+        }
+      })
+    })
+    bot.once('end', resolve)
+  })
+
+  server.close()
+  assert.deepStrictEqual(pongs, [595830, 595830], 'both ping packets were answered with pong')
+  console.log('ping/pong (configuration handshake) passed')
+}
+
+async function runAuthDisabledTest () {
+  const server = mc.createServer({
+    'online-mode': false,
+    host: '127.0.0.1',
+    port: 0,
+    version: '26.1',
+    hideErrors: true
+  })
+  await new Promise((resolve, reject) => {
+    server.once('listening', resolve)
+    server.once('error', reject)
+  })
+
+  const commands = []
+  server.on('connection', client => client.on('chat_command', packet => commands.push(packet.command)))
+  server.on('playerJoin', client => {
+    client.write('system_chat', {
+      content: nbt.comp({ text: nbt.string('You need to register. Please use /register <password> <password>.') }),
+      isActionBar: false
+    })
+  })
+
+  const bot = createBot({
+    username: 'NoAuthBot',
+    host: '127.0.0.1',
+    port: server.socketServer.address().port,
+    version: '26.1.2',
+    auth: { mode: 'offline', enabled: false, register: { password: FAKE_PASSWORD } }
+  })
+  bot.on('error', err => { throw err })
+
+  await new Promise((resolve) => {
+    setTimeout(() => bot.quit('auth disabled test complete'), 400)
+    bot.once('end', resolve)
+  })
+  server.close()
+
+  assert.strictEqual(bot.auth.enabled, false, 'auth controller reports disabled')
+  assert.deepStrictEqual(commands, [], 'no /register or /login was sent when auth is disabled')
+  console.log('auth (disabled) passed')
+}
+
 ;(async () => {
   await coreUnitTests()
   runAddressTests()
   runHandshakeConfigTests()
+  await runBehaviorTests()
   await runModsTests()
   await runFleetTests()
+  await runControlTests()
+  await runInteractiveTests()
+  await runPingPongTest()
+  await runAuthDisabledTest()
 
   await runAuthTest({
     label: 'auth (register prompt, sent once)',

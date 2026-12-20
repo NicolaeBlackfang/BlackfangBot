@@ -21,8 +21,9 @@ encoded or decoded.
 
 **What works and is verified offline:** version normalization
 (`26.1.2` → `26.1`, protocol 775), address/SRV parsing, chat and position
-tracking, `/register` and `/login` prompt handling, fleet name validation, and a
-local vanilla smoke test.
+tracking, `/register` and `/login` prompt handling, fleet name validation, a
+local vanilla smoke test, and the three own-position/own-chat behavior events
+verified against that local smoke server.
 
 **What is not implemented:** gameplay payload handshakes (Geckolib, Point Blank,
 Journeymap, etc.), and anything involving combat, weapon firing, or automation
@@ -32,6 +33,31 @@ that targets other players. Point Blank is listed only as required mod
 > **Permission reminder:** Only use this on servers you own or have explicit
 > permission to test. Follow the server's rules, respect other players, and
 > never share the password.
+
+## Download and desktop manager
+
+[Download the latest release](https://github.com/NicolaeBlackfang/BlackfangBot/releases/latest)
+
+ModBot requires **Node.js 22+ and npm**. The optional ModBot Manager is an
+Electron + React + TypeScript desktop app; it does not replace this library.
+The manager finds this folder via its **ModBot folder** setting, the
+`MODBOT_DIR` environment variable, or the `ModBot/` folder next to the source
+checkout.
+
+On Arch Linux, build the manager with Node.js only (no Rust required):
+
+```bash
+cd ../ModBot-Manager-Electron
+npm install
+npm run make
+cd ..
+mkdir -p ~/Apps/modbot-manager
+bsdtar -xf ModBot-Manager-Electron/out/make/zip/linux/x64/modbot-manager-v0.2.0-linux-x64.zip -C ~/Apps/modbot-manager
+ln -sf "$HOME/Apps/modbot-manager/modbot-manager-v0.2.0-linux-x64/modbot-manager" ~/.local/bin/modbot-manager
+./ModBot-Manager-Electron/scripts/install-desktop-entry.sh
+```
+
+Use the manager only on servers you own or have permission to test.
 
 ---
 
@@ -120,7 +146,11 @@ value.
 
 ```ini
 # Server (port 25565 is the default; SRV is handled by minecraft-protocol)
-TEST_HOST=your-server.example
+TEST_HOST=perahinzone.playwithbao.com
+
+# Set to 0 to disable chat authentication. BOT_PASSWORD is then not needed and
+# no /register or /login commands are sent.
+BOT_AUTH_ENABLED=1
 
 # Password shown only as *** in every log. Replace the placeholder in .env only.
 BOT_PASSWORD=***
@@ -178,7 +208,46 @@ it as `***`.
 | `npm run bot` | Start one bot using `.env` (`TEST_HOST`, `BOT_USERNAME`, `BOT_PASSWORD`). |
 | `npm run fleet` | Start several bots from `bots.json`, or `BOT_NAMES` / `BOT_COUNT`. |
 | `npm run scan-mods` | Re-read `MODS_DIR` (read-only) and regenerate `mods-info/*`. |
-| `npm run test:remote` | Opt-in test against your own server; requires `TEST_HOST` and `BOT_PASSWORD`. |
+| `npm run test:remote` | Opt-in test against your own server; requires `TEST_HOST` and, when auth is enabled, `BOT_PASSWORD`. |
+| `npm run menu` | New opt-in guided CLI. Prompts for every option, runs it in memory, then gives a live chat/status/quit menu. |
+
+### Guided menu (`npm run menu`)
+
+Use this when you want to configure a run interactively without editing files:
+
+```bash
+npm run menu
+```
+
+The menu asks for:
+
+- mode: one bot, a fleet, or the remote smoke test;
+- host, port, and Minecraft version (default host:
+  `perahinzone.playwithbao.com`);
+- `/register` and `/login` handling, auth mode, custom prompt patterns, and the
+  password (typed with masked input);
+- fleet source (names, count, `bots.json`, or one name), maximum bots, and
+  connection stagger;
+- jump/roam/greet behaviors and protocol error visibility;
+- mod handshake data (generated report, read-only folder scan, manual mod ids,
+  or none);
+- remote test duration when that mode is selected.
+
+After a confirmation, the bots start and the menu stays available:
+
+```
+1) send chat   2) status   3) quit
+```
+
+Chat can be sent to every bot or to one named bot. Status shows protocol state,
+position, and masked auth progress. Quit disconnects every bot.
+
+**All choices stay in memory.** The menu does not write `.env`, `bots.json`, or
+`mods-info/*`, and it does not start the Manager's JSON-lines control channel.
+Passwords are never echoed, stored, or printed; summaries only say whether a
+password is set. Existing `npm run bot`, `npm run fleet`, and `npm run
+test:remote` behavior is unchanged. Only connect to servers you own or are
+explicitly allowed to test.
 
 ### Single bot
 
@@ -219,6 +288,70 @@ only letters, digits, and underscores. Empty names, duplicates (ignoring case),
 and invalid characters are rejected before any connection is made. Connections
 are staggered by `BOT_STAGGER_MS` (default 2000 ms) so the server is not flooded.
 
+`BOT_NAMES` / `BOT_COUNT` also beat a `bots.json` file. ModBot Manager writes
+`bots.json` for every run and passes the names explicitly; the environment wins
+so a stale file can never restart old names. This precedence is covered by tests.
+
+### Runtime chat control
+
+A running `npm run bot` or `npm run fleet` process reads one JSON command per
+line from stdin. The Manager keeps stdin open and sends:
+
+```json
+{"type":"chat","message":"exact text"}
+```
+
+ModBot sends the exact message once per bot that is in the play state. It never
+adds prefixes, suffixes, or retries. For every configured bot it writes one
+result line to stdout:
+
+```json
+{"type":"chatResult","bot":"BotName","status":"sent"}
+```
+
+`status` is `sent`, `not_in_play`, or `error`. Empty and over-length (>256
+characters) messages are rejected. Closing stdin never crashes the process.
+
+### Bot behavior events
+
+These affect only the bot's **own position and own chat**. There is no combat,
+weapon use, pathfinding, or player targeting.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `BOT_BEHAVIORS` | empty | Comma-separated list: `jump`, `roam`, `greet`. Unknown names are rejected before connecting. |
+| `BOT_JUMP_INTERVAL_S` | `5` | Seconds between jumps. Must be positive. |
+| `BOT_ROAM_RADIUS` | `8` | Horizontal radius in blocks around the first position packet (the spawn/teleport into the world). Must be positive. |
+| `BOT_GREETING` | none | Plain chat message sent once per bot after entering `play`. Required when `greet` is enabled; must be 1–256 characters and must not start with `/`. |
+
+```bash
+# all three, using the defaults for interval and radius
+BOT_BEHAVIORS=jump,roam,greet BOT_GREETING='Hello from ModBot!' npm run bot
+
+# fleet: every bot receives the same behavior settings
+BOT_BEHAVIORS=jump,roam BOT_JUMP_INTERVAL_S=3 BOT_ROAM_RADIUS=12 npm run fleet
+```
+
+Behavior details:
+
+- **Jump** sends the verified protocol 775 `player_input` packet with
+  `inputs.jump`, followed by a release packet. It also sends a `position_look`
+  pair using `MovementFlags` `onGround: false` → `true`. The packet names and
+  fields were checked in `minecraft-data` for the installed 26.1 / protocol 775
+  data.
+- **Roam** records the spawn from the first `position` packet, picks uniformly
+  random horizontal targets inside the radius, and sends small 0.5-block
+  `position_look` steps every 250 ms. Every generated target and every sent step
+  is clamped to the closed disk. A later server `position` packet with a
+  `teleportId` is treated as a correction and stops roaming; the bot does not
+  pathfind or fight the correction.
+- **Greet** sends exactly one `chat_message` after the `login` event. It is not
+  sent as a slash command.
+
+`npm test` includes local smoke-server integration checks that observe the jump
+packets, at least one in-radius roam move, and exactly one greeting chat
+message. Behavior on a real modded server has **not** been verified here.
+
 ### Mod scan
 
 ```bash
@@ -243,17 +376,19 @@ No jar is modified, moved, renamed, deleted, or copied into the project.
 `npm test` never touches the network. To try your own server:
 
 ```bash
-TEST_HOST=your-server.example BOT_PASSWORD=*** npm run test:remote
-TEST_HOST=your-server.example BOT_PASSWORD=*** BOT_NAMES=Bot1,Bot2,Bot3 npm run test:remote
+TEST_HOST=perahinzone.playwithbao.com BOT_PASSWORD=*** npm run test:remote
+TEST_HOST=perahinzone.playwithbao.com BOT_PASSWORD=*** BOT_NAMES=Bot1,Bot2,Bot3 npm run test:remote
 ```
 
-Both `TEST_HOST` and `BOT_PASSWORD` are required; the script exits before
+`TEST_HOST` is required, and `BOT_PASSWORD` is required unless
+`BOT_AUTH_ENABLED=0`; the script exits before
 connecting if either is missing. `TEST_HOST` may include a port
-(`host.example:25570`); otherwise 25565 is used and SRV lookup works as usual.
+(`perahinzone.playwithbao.com:25570`); otherwise 25565 is used and SRV lookup works as usual.
 The run lasts 10 seconds from login (or from connect if login never happens),
 then prints a per-bot summary: login result, prompt seen, command sent, server
-reply, chat line count, and protocol state. The only chat message ever sent is a
-single register/login command.
+reply, chat line count, and protocol state. The remote test itself sends only a
+single register/login command; the optional greeting described above is only
+used by `npm run bot` / `npm run fleet` when `BOT_BEHAVIORS` enables `greet`.
 
 **Observed result in this environment:** with `mods-info/mods.json` present, the
 bot passes `configuration`, enters `play`, emits `login` and `spawn`, and stays
@@ -383,3 +518,11 @@ so connection errors do not terminate the process.
 
 > **Permission reminder:** Use this only on servers you own or have explicit
 > permission to test. Never share the password.
+
+---
+
+## Credits and license
+
+Created by **Nicolae Blackfang** and released under the [MIT License](../LICENSE),
+Copyright (c) 2026 Nicolae Blackfang. `minecraft-protocol` and other third-party
+dependencies keep their own licenses.

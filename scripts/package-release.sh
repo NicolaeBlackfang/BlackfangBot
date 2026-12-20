@@ -6,31 +6,26 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DIST="$ROOT/dist"
 VERSION="$(node -p "require('$ROOT/ModBot/package.json').version")"
+MANAGER_VERSION="$(node -p "require('$ROOT/ModBot-Manager-Electron/package.json').version")"
 
-MANAGER_BIN="${MANAGER_BIN:-$ROOT/ModBot-Manager/target/release/modbot-manager}"
-MANAGER_ARTIFACT="modbot-manager-linux-x86_64"
-ANTIBOT_ARTIFACT="antibot-${VERSION}.jar"
+MANAGER_ZIP_DIR="$ROOT/ModBot-Manager-Electron/out/make/zip/linux/x64"
+MANAGER_ARTIFACT="modbot-manager-v${MANAGER_VERSION}-linux-x64.zip"
+MANAGER_SHA="modbot-manager-v${MANAGER_VERSION}-linux-x64.sha256"
 MODBOT_ARTIFACT="modbot-${VERSION}.zip"
 
-if [[ ! -f "$MANAGER_BIN" ]]; then
-	echo "Missing manager binary: $MANAGER_BIN" >&2
-	echo "Build it first with: cargo build --release --manifest-path ModBot-Manager/Cargo.toml" >&2
-	exit 1
-fi
-
-JAR="$(find "$ROOT/AntiBot/build/libs" -maxdepth 1 -type f \
-	-name "AntiBot-${VERSION}.jar" -print -quit 2>/dev/null || true)"
-if [[ -z "$JAR" ]]; then
-	echo "Missing AntiBot jar for version ${VERSION} in AntiBot/build/libs" >&2
-	echo "Build it first with: ./gradlew -p AntiBot build --no-daemon" >&2
+if [[ ! -f "$MANAGER_ZIP_DIR/$MANAGER_ARTIFACT" ]]; then
+	echo "Missing manager package: $MANAGER_ZIP_DIR/$MANAGER_ARTIFACT" >&2
+	echo "Build it first with: cd ModBot-Manager-Electron && npm run make" >&2
 	exit 1
 fi
 
 rm -rf "$DIST"
 mkdir -p "$DIST"
 
-install -m 0755 "$MANAGER_BIN" "$DIST/$MANAGER_ARTIFACT"
-cp "$JAR" "$DIST/$ANTIBOT_ARTIFACT"
+cp "$MANAGER_ZIP_DIR/$MANAGER_ARTIFACT" "$DIST/$MANAGER_ARTIFACT"
+if [[ -f "$MANAGER_ZIP_DIR/$MANAGER_SHA" ]]; then
+	cp "$MANAGER_ZIP_DIR/$MANAGER_SHA" "$DIST/$MANAGER_SHA"
+fi
 
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
@@ -58,7 +53,7 @@ mkdir -p "$STAGE_DIR"
 
 (
 	cd "$DIST"
-	sha256sum "$MANAGER_ARTIFACT" "$ANTIBOT_ARTIFACT" "$MODBOT_ARTIFACT" > SHA256SUMS
+	sha256sum "$MANAGER_ARTIFACT" "$MODBOT_ARTIFACT" > SHA256SUMS
 )
 
 echo "Release artifacts written to: $DIST"

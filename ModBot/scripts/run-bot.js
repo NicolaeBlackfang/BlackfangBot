@@ -8,21 +8,30 @@ loadEnv()
 
 const { createBot, modsConfig } = require('../')
 const { createLogger } = require('../src/logUtil')
+const { parseBehaviorSettings } = require('../src/behaviors')
+const { authEnabledFromEnv } = require('../src/auth')
+const { startControl } = require('../src/control')
 
+const authEnabled = authEnabledFromEnv()
 const log = createLogger({ secret: process.env.BOT_PASSWORD, prefix: `[${process.env.BOT_USERNAME || 'MyBot'}]` })
 const info = modsConfig.optionalModsInfo()
 const bot = createBot({
   host: process.env.TEST_HOST || process.env.HOST || 'localhost',
+  port: process.env.PORT || undefined,
   username: process.env.BOT_USERNAME || 'MyBot',
-  version: '26.1.2',
+  version: process.env.BOT_VERSION || '26.1.2',
   auth: {
     mode: process.env.BOT_AUTH_MODE || 'offline',
-    password: process.env.BOT_PASSWORD
+    enabled: authEnabled,
+    password: authEnabled ? process.env.BOT_PASSWORD : undefined
   },
-  mods: modsConfig.buildModOptions(info) || undefined
+  mods: modsConfig.buildModOptions(info) || undefined,
+  behaviors: parseBehaviorSettings(process.env)
 })
 
-if (!process.env.BOT_PASSWORD) {
+if (!authEnabled) {
+  console.log('[run-bot] Server authentication is disabled; no /register or /login will be sent.')
+} else if (!process.env.BOT_PASSWORD) {
   console.log('[run-bot] BOT_PASSWORD is not set; chat auth handlers are disabled.')
 }
 
@@ -31,5 +40,12 @@ bot.on('chat', entry => log('chat', `[${entry.type}]`, `${entry.username}:`, ent
 bot.on('kicked', ({ reason }) => log('kicked:', reason))
 bot.on('error', error => log('error:', error.message))
 bot.on('end', reason => log('end:', reason))
+
+startControl({
+  getBots: () => [bot],
+  names: [bot.options.username],
+  input: process.stdin,
+  output: process.stdout
+})
 
 process.on('SIGINT', () => bot.quit('bye'))

@@ -48,5 +48,6 @@ module.exports = {
   Fleet: fleet.Fleet,
   resolveBotEntries: fleet.resolveBotEntries,
   validateBotName: fleet.validateBotName,
+  parseBotsFile: fleet.parseBotsFile,
   modsConfig: require('./src/modsConfig')
 }

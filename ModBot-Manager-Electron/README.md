@@ -1,0 +1,48 @@
+# ModBot Manager (Electron)
+
+Electron + React + TypeScript replacement for the old Tauri/Rust manager. It launches and monitors the existing Node.js `ModBot` project.
+
+## Requirements
+
+- Arch Linux
+- Node.js 22+ and npm
+- ModBot folder with `npm install` already run
+- Rust is not required
+
+## Develop
+
+```bash
+cd ModBot-Manager-Electron
+npm install
+npm start
+```
+
+## Build zip package
+
+```bash
+npm run make
+# output: out/make/zip/linux/x64/modbot-manager-v0.2.0-linux-x64.zip
+# checksum: out/make/zip/linux/x64/modbot-manager-v0.2.0-linux-x64.sha256
+```
+
+The package script bundles the renderer with Vite, bundles the Electron main/preload code with esbuild, extracts the pinned Electron binary, and writes a ready-to-unpack Linux x64 zip. No Rust toolchain is involved.
+
+## Direct download commands (copy-paste)
+
+After publishing a release with `modbot-manager-v0.2.0-linux-x64.zip`:
+
+```bash
+VERSION=v0.2.0
+curl -fL -o "modbot-manager-$VERSION-linux-x64.zip" \
+  "https://github.com/NicolaeBlackfang/BlackfangBot/releases/download/$VERSION/modbot-manager-$VERSION-linux-x64.zip"
+mkdir -p ~/Apps/modbot-manager ~/.local/bin
+bsdtar -xf "modbot-manager-$VERSION-linux-x64.zip" -C ~/Apps/modbot-manager
+ln -sf "$HOME/Apps/modbot-manager/modbot-manager-$VERSION-linux-x64/modbot-manager" ~/.local/bin/modbot-manager
+./scripts/install-desktop-entry.sh   # from a source checkout
+```
+
+## Notes
+
+- The Electron main process is the backend and starts with the app.
+- Passwords are held only in memory, masked in logs, and never saved to config.
+- Config is stored in `~/.config/modbot-manager/config.json`.

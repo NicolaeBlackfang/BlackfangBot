@@ -1,0 +1,65 @@
+import path from 'node:path';
+import { app, BrowserWindow, ipcMain } from 'electron';
+import { Manager } from './manager';
+
+declare const MAIN_WINDOW_VITE_DEV_SERVER_URL: string | undefined;
+declare const MAIN_WINDOW_VITE_NAME: string;
+
+let manager: Manager;
+
+function createWindow() {
+  const win = new BrowserWindow({
+    width: 1100,
+    height: 740,
+    minWidth: 800,
+    minHeight: 600,
+    backgroundColor: '#111315',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+    },
+  });
+
+  if (MAIN_WINDOW_VITE_DEV_SERVER_URL) {
+    win.loadURL(MAIN_WINDOW_VITE_DEV_SERVER_URL);
+  } else {
+    win.loadFile(path.join(__dirname, `../renderer/${MAIN_WINDOW_VITE_NAME}/index.html`));
+  }
+}
+
+function registerIpc() {
+  ipcMain.handle('app:getBootstrap', () => manager.bootstrap());
+  ipcMain.handle('app:saveConfig', (_e, settings) => manager.saveConfig(settings));
+  ipcMain.handle('app:validate', (_e, settings) => manager.validate(settings));
+  ipcMain.handle('app:generateNames', (_e, length, count, existing) => manager.generateNamesAction(length, count, existing));
+  ipcMain.handle('app:startRun', (_e, request) => manager.startRun(request));
+  ipcMain.handle('app:stopAll', () => { manager.stopAll(); });
+  ipcMain.handle('app:restart', () => { manager.restart(); });
+  ipcMain.handle('app:sendChat', (_e, message) => manager.sendChat(message));
+  ipcMain.handle('app:scanMods', async () => { await manager.scanModsAction(); });
+  ipcMain.handle('app:uploadMods', async (_e, paths) => manager.uploadModsAction(paths));
+  ipcMain.handle('app:pickModFiles', () => manager.pickModFiles());
+}
+
+app.whenReady().then(() => {
+  manager = new Manager();
+  registerIpc();
+  createWindow();
+  manager.startTicker();
+  // run behavior check after window is ready-ish
+  setTimeout(() => manager.runBehaviorCheck(), 800);
+
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+  });
+});
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') app.quit();
+});
+
+app.on('before-quit', () => {
+  try { manager.stopAll('App closing'); } catch { /* ignore */ }
+});

@@ -11,12 +11,12 @@ bots.json
 # Dependencies and build output
 node_modules/
 target/
+build/
 /dist/
+out/
+.vite/
+electron-cache/
 *.jar
-# Keep the Gradle wrapper jar so `./gradlew` works after cloning.
-!/AntiBot/gradle/wrapper/gradle-wrapper.jar
-/AntiBot/build/
-/AntiBot/.gradle/
 
 # OS and editor junk
 .DS_Store

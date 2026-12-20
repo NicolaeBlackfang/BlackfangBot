@@ -7,7 +7,26 @@
  * This is intentionally dependency-free and defensive: modded servers send
  * all sorts of slightly malformed components.
  */
-function componentToText (component) {
+/** Peel NBT wrappers such as { type: 'string', value: 'text' } at any depth. */
+function unwrapNbt (value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return value
+  const keys = Object.keys(value)
+  if (keys.includes('value') && keys.every(k => k === 'type' || k === 'value' || k === 'name')) {
+    return unwrapNbt(value.value)
+  }
+  return value
+}
+
+/** NBT list wrappers may hide the `with` arguments of a translation. */
+function componentToArray (value) {
+  const unwrapped = unwrapNbt(value)
+  if (Array.isArray(unwrapped)) return unwrapped
+  if (typeof unwrapped === 'string') return [unwrapped]
+  return []
+}
+
+function componentToText (input) {
+  const component = unwrapNbt(input)
   if (component === null || component === undefined) return ''
   if (typeof component === 'string' || typeof component === 'number') return String(component)
   if (typeof component === 'boolean') return String(component)
@@ -30,9 +49,10 @@ function componentToText (component) {
   }
 
   if (component.translate !== undefined) {
-    const args = Array.isArray(component.with) ? component.with.map(componentToText) : []
+    const key = componentToText(component.translate)
+    const args = componentToArray(component.with).map(componentToText)
     if (args.length > 0) {
-      let out = String(component.translate)
+      let out = key
       for (const arg of args) out = out.replace(/%[sd]/, arg)
       return out + (component.extra !== undefined ? componentToText(component.extra) : '')
     }
@@ -41,8 +61,7 @@ function componentToText (component) {
       return componentToText(component.fallback) +
         (component.extra !== undefined ? componentToText(component.extra) : '')
     }
-    return String(component.translate) +
-      (component.extra !== undefined ? componentToText(component.extra) : '')
+    return key + (component.extra !== undefined ? componentToText(component.extra) : '')
   }
 
   if (component.fallback !== undefined) return componentToText(component.fallback)

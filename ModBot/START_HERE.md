@@ -86,11 +86,26 @@ npm run bot
 Press `Ctrl+C` to stop. To run several bots instead, see
 [Multi-bot setup](README.md#multi-bot-setup) in the README.
 
+### New: guided menu (no file editing)
+
+If you would rather not create `.env` or `bots.json`, run:
+
+```bash
+npm run menu
+```
+
+It prompts for the server (default `perahinzone.playwithbao.com`), auth and
+password with masked input, fleet names, behaviors, and mod handshake options.
+Nothing is written to disk: the settings are used for that run only. While the
+bots run you can send chat (to all bots or one bot), view status, and quit from
+the menu. Passwords are never shown in the menu or logs.
+
 ## Which file do I edit?
 
 | I want to… | Open this file |
 | --- | --- |
 | Get started / check the basic steps | `START_HERE.md` (this file) |
+| Try every option without editing files | `npm run menu` |
 | Understand every option, event, and command | `README.md` |
 | Set the server, username, and password | `.env` (copy from `.env.example`) |
 | Change which bots run in a fleet | `bots.json` (copy from `bots.example.json`), or set `BOT_NAMES` / `BOT_COUNT` in `.env` |
@@ -112,5 +127,6 @@ You normally do **not** need to edit `index.js`, `package.json`, or anything in
 | `npm run bot` | Start one bot using `.env`. |
 | `npm run fleet` | Start several bots from `bots.json` or `BOT_NAMES` / `BOT_COUNT`. |
 | `npm run test:remote` | Opt-in test against your own server. Needs `TEST_HOST` and `BOT_PASSWORD`. |
+| `npm run menu` | Guided setup and live chat/status/quit menu. Nothing is saved to disk. |
 
 See [README.md](README.md) for the full reference and troubleshooting.
