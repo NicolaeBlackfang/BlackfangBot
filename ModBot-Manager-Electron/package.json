@@ -5,7 +5,7 @@
   "description": "Desktop manager for ModBot (Electron + React + TypeScript)",
   "main": ".vite/build/main.js",
   "private": true,
-  "license": "MIT",
+  "license": "GPL-3.0-or-later",
   "author": "Nicolae Blackfang",
   "scripts": {
     "start": "npm run build && electron .",

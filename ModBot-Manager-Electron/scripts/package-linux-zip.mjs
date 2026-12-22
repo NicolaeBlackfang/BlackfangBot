@@ -88,6 +88,10 @@ cpSync(modbotSrc, modbotDst, {
   },
 });
 
+// GPL-3.0-or-later requires shipping the license text with distributions.
+const rootLicense = path.join(root, '..', 'LICENSE');
+if (existsSync(rootLicense)) copyFileSync(rootLicense, path.join(resourcesApp, 'LICENSE'));
+
 writeFileSync(
   path.join(resourcesApp, 'package.json'),
   JSON.stringify({

@@ -4,6 +4,13 @@ All notable changes to this project are documented here.
 
 ## 0.2.0 - 2026-12-22
 
+### Project
+
+- Replaced the MIT license with **GPL-3.0-or-later** (`LICENSE`) and updated both
+  package manifests and the packaged app to ship the license text.
+- Rewrote the root `README.md` with full feature descriptions, install and
+  checksum steps, safety model, layout, development commands, and license terms.
+
 ### ModBot Manager (Electron)
 
 - Replaced the Tauri/Rust manager with an Electron + React + TypeScript app.

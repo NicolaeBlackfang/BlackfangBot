@@ -13,7 +13,7 @@
     "scan-mods": "node scripts/scan-mods.js",
     "test:remote": "node scripts/remote-test.js"
   },
-  "license": "MIT",
+  "license": "GPL-3.0-or-later",
   "private": true,
   "engines": {
     "node": ">=22"
