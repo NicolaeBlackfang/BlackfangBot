@@ -37,6 +37,10 @@ function recoveryOptions (options = {}, env = process.env) {
   }
 }
 
+/**
+ * @param {string|{username?: string}} entry
+ * @returns {string|undefined}
+ */
 function entryUsername (entry) {
   return typeof entry === 'string' ? entry : (entry && entry.username)
 }
@@ -66,14 +70,26 @@ function readMaxBots (options, env) {
 }
 
 /**
+ * @typedef {import('./bot').BotOptions & {
+ *   bots?: Array<string|{username?: string}>,
+ *   maxBots?: number|string,
+ *   limit?: number|string,
+ *   staggerMs?: number|string,
+ *   recovery?: object,
+ *   autoStart?: boolean,
+ *   autoReconnect?: boolean|string,
+ *   maxReconnectAttempts?: number|string,
+ *   reconnectDelayMs?: number|string
+ * }} FleetOptions
+ */
+
+/**
  * Resolve the bot list from programmatic options or the environment.
  * Programmatic `bots` wins when both are present.
  *
- * @param {object} [options]
- * @param {Array<string|object>} [options.bots]
- * @param {number} [options.maxBots]
- * @param {object} [env] - defaults to process.env
- * @returns {Array<string|object>}
+ * @param {FleetOptions} [options]
+ * @param {Record<string, any>} [env] - defaults to process.env
+ * @returns {Array<string|{username?: string}>}
  */
 function resolveBotEntries (options = {}, env = process.env) {
   const maxBots = readMaxBots(options, env)
@@ -408,10 +424,7 @@ class Fleet extends EventEmitter {
 /**
  * Create and start a fleet of bots sharing host/version/mods/password.
  *
- * @param {object} options
- * @param {Array<string|object>} [options.bots]
- * @param {number} [options.maxBots=20]
- * @param {number} [options.staggerMs=2000]
+ * @param {FleetOptions} [options]
  * @returns {Fleet}
  */
 function createFleet (options = {}) {

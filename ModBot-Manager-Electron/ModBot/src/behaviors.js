@@ -16,10 +16,8 @@ const JUMP_RELEASE_MAX_MS = 100
  * object. Empty/unset values mean "disabled"; invalid values fail fast before
  * a connection is opened.
  *
- * @param {object} [env]
- * @returns {{jump: boolean, jumpIntervalMs: number, roam: boolean,
- *   roamRadius: number, greet: boolean, greeting: string|null,
- *   enabled: string[]}}
+ * @param {Record<string, any>} [env]
+ * @returns {BehaviorSettings}
  */
 function parseBehaviorSettings (env = process.env) {
   const behaviors = parseBehaviorList(env.BOT_BEHAVIORS)
@@ -35,7 +33,38 @@ function parseBehaviorSettings (env = process.env) {
   })
 }
 
-/** Normalize an already-parsed or programmatic behavior settings object. */
+/**
+ * @typedef {object} BehaviorSettingsInput
+ * @property {string|string[]} [behaviors]
+ * @property {boolean} [jump]
+ * @property {boolean} [roam]
+ * @property {boolean} [greet]
+ * @property {boolean} [jumpEnabled]
+ * @property {boolean} [roamEnabled]
+ * @property {boolean} [greetEnabled]
+ * @property {number} [jumpIntervalS]
+ * @property {number} [jumpInterval]
+ * @property {number} [jumpIntervalMs]
+ * @property {number} [roamRadius]
+ * @property {string|null} [greeting]
+ */
+
+/**
+ * @typedef {object} BehaviorSettings
+ * @property {boolean} jump
+ * @property {number} jumpIntervalMs
+ * @property {boolean} roam
+ * @property {number} roamRadius
+ * @property {boolean} greet
+ * @property {string|null} greeting
+ * @property {string[]} enabled
+ */
+
+/**
+ * Normalize an already-parsed or programmatic behavior settings object.
+ * @param {BehaviorSettingsInput} [settings]
+ * @returns {BehaviorSettings}
+ */
 function normalizeBehaviorSettings (settings = {}) {
   if (!settings || typeof settings !== 'object' || Array.isArray(settings)) {
     throw new TypeError('behavior settings must be an object')
@@ -95,6 +124,11 @@ function parsePositiveNumber (value, label, fallback) {
   return number
 }
 
+/**
+ * @param {{jump?: boolean, jumpIntervalS?: number, roam?: boolean,
+ *   roamRadius?: number, greet?: boolean, greeting?: string|null}} input
+ * @returns {BehaviorSettings}
+ */
 function finalizeBehaviorSettings ({
   jump = false,
   jumpIntervalS,

@@ -5,6 +5,7 @@
   "main": "index.js",
   "scripts": {
     "test": "node tests/smoke.js",
+    "check:js": "tsc -p jsconfig.json",
     "self-test": "node scripts/self-test.js",
     "menu": "node scripts/interactive.js",
     "bot": "node scripts/run-bot.js",
@@ -22,6 +23,8 @@
     "minecraft-protocol": "^1.68.0"
   },
   "devDependencies": {
-    "prismarine-nbt": "^2.0.0"
+    "@types/node": "^22.10.2",
+    "prismarine-nbt": "^2.0.0",
+    "typescript": "^5.7.2"
   }
 }

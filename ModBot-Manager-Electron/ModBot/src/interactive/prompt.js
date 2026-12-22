@@ -19,6 +19,7 @@ function createPrompter (input = process.stdin, output = process.stdout) {
   const lines = []
   let waiting = null
   let active = null
+  /** @type {(reason?: any) => void} */
   let cancelRequest = () => {}
   const cancelled = new Promise((resolve, reject) => { cancelRequest = reject })
   cancelled.catch(() => {})

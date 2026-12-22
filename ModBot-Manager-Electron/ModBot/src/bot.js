@@ -23,6 +23,21 @@ const DEFAULTS = {
   mods: null
 }
 
+/**
+ * @typedef {object} BotOptions
+ * @property {string} [host]
+ * @property {number|string} [port]
+ * @property {string} [username]
+ * @property {string} [version]
+ * @property {string|object|function} [auth]
+ * @property {RegExp|string} [registerPattern]
+ * @property {RegExp|string} [loginPattern]
+ * @property {object} [mods]
+ * @property {import('./behaviors').BehaviorSettingsInput} [behaviors]
+ * @property {Record<string, any>} [env]
+ * @property {boolean} [hideErrors]
+ */
+
 class Bot extends EventEmitter {
   /**
    * @param {object} [options]
@@ -45,6 +60,7 @@ class Bot extends EventEmitter {
    *   omitted, the BOT_* behavior environment variables are parsed.
    * @param {object} [options.env] - Environment-like object used when
    *   `options.behaviors` is omitted (defaults to `process.env`).
+   * @param {boolean} [options.hideErrors] - Suppress minecraft-protocol error logging.
    */
   constructor (options = {}) {
     super()
@@ -146,6 +162,7 @@ class Bot extends EventEmitter {
   }
 
   _wireClientEvents () {
+    /** @type {any} */
     const client = this._client
 
     // Servers using Polymer (and some proxies) send `ping` packets during the

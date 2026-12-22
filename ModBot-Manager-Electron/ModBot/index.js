@@ -5,22 +5,11 @@ const fleet = require('./src/fleet')
 
 /**
  * Create a mineflayer-style bot connected to a Minecraft server.
+ * Options are documented by `BotOptions` in `src/bot.js` (host, port,
+ * username, version, auth, registerPattern, loginPattern, mods, behaviors,
+ * env, hideErrors).
  *
- * @param {object} [options]
- * @param {string} [options.host='localhost'] - Hostname, optionally containing
- *   a port (`"example.com:25570"`) or a bracketed IPv6 literal
- *   (`"[::1]:25570"`).
- * @param {number|string} [options.port=25565] - Optional TCP port. When
- *   omitted (or 25565), minecraft-protocol performs the `_minecraft._tcp.<host>`
- *   SRV lookup itself.
- * @param {string} [options.username='ModBot']
- * @param {string} [options.version='26.1.2']
- * @param {string|object|function} [options.auth='offline'] - Auth mode, or
- *   `{ mode, register: { password }, login: { password } }` for chat-account
- *   servers. Commands are sent once when a matching prompt appears.
- * @param {RegExp|string} [options.registerPattern] - Register prompt matcher.
- * @param {RegExp|string} [options.loginPattern] - Login prompt matcher.
- * @param {object} [options.mods] - Loader and required mod list.
+ * @param {import('./src/bot').BotOptions} [options]
  * @returns {Bot}
  */
 function createBot (options) {
@@ -31,10 +20,7 @@ function createBot (options) {
  * Create and start several bots that share host, version, mods and password.
  * Names come from `options.bots`, or from BOT_NAMES / BOT_COUNT.
  *
- * @param {object} [options]
- * @param {Array<string|object>} [options.bots]
- * @param {number} [options.maxBots=20]
- * @param {number} [options.staggerMs=2000]
+ * @param {import('./src/fleet').FleetOptions} [options]
  * @returns {import('./src/fleet').Fleet}
  */
 function createFleet (options) {

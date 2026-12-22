@@ -314,7 +314,7 @@ function scanModsDir (dir = process.env.MODS_DIR || DEFAULT_MODS_DIR) {
       const entries = readJarEntries(buffer)
       const meta = extractMetadata(entries)
       if (meta.modId !== NOT_FOUND) allNamespaces.add(meta.modId)
-      jars.push({ file, meta, entries })
+      jars.push({ file, meta, entries, channels: [] })
     }
 
     for (const jar of jars) {

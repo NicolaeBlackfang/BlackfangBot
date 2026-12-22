@@ -39,6 +39,7 @@ function runRemoteTest (options = {}) {
     ? options.mods
     : (modsConfig.buildModOptions(modsConfig.optionalModsInfo()) || undefined)
 
+  /** @type {(value?: any) => void} */
   let resolveFinished
   const finished = new Promise(resolve => { resolveFinished = resolve })
   const result = {
@@ -104,6 +105,7 @@ function runRemoteTest (options = {}) {
   let safetyTimer = null
   let firstConnectSeen = false
   let done = false
+  /** @type {(reason?: string) => void} */
   let rawQuitAll = () => {}
 
   function record (name) {

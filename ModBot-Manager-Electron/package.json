@@ -12,7 +12,7 @@
     "build": "node scripts/build.mjs",
     "package": "npm run build && node scripts/package-linux-zip.mjs",
     "make": "npm run package",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit && npm --prefix ModBot run check:js"
   },
   "dependencies": {
     "react": "^18.3.1",

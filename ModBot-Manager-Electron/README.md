@@ -9,6 +9,10 @@ Electron + React + TypeScript replacement for the old Tauri/Rust manager. It bun
 - npm only when installing/building from source
 - Rust is not required
 
+The Electron backend/UI is written in TypeScript. Bundled ModBot remains
+directly runnable JavaScript with `checkJs` + JSDoc types enabled
+(`npm --prefix ModBot run check:js`); `npm run lint` checks both.
+
 ## Develop
 
 ```bash

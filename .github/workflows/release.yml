@@ -33,6 +33,10 @@ jobs:
         working-directory: ModBot-Manager-Electron
         run: npm ci
 
+      - name: Type-check manager and bundled ModBot
+        working-directory: ModBot-Manager-Electron
+        run: npm run lint
+
       - name: Package manager zip
         working-directory: ModBot-Manager-Electron
         run: npm run package

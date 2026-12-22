@@ -45,6 +45,9 @@ async function run () {
   const steps = []
   const step = (name, ok, detail) => steps.push({ name, ok, detail })
 
+  // Raw packet harness: minecraft-protocol's server typings only expose the
+  // high-level events, so the loopback test server is intentionally untyped.
+  /** @type {any} */
   const server = mc.createServer({
     'online-mode': false,
     host: '127.0.0.1',

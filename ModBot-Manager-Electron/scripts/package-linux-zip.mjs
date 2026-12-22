@@ -60,8 +60,12 @@ cpSync(path.join(root, 'assets'), path.join(resourcesApp, 'assets'), { recursive
 // self-contained: no separate ModBot folder or external node_modules needed.
 const modbotSrc = path.join(root, 'ModBot');
 const modbotDst = path.join(resourcesApp, 'ModBot');
-const excludedRoot = new Set(['.env', 'bots.json', 'mods-info', '.git']);
-const excludedDepsDirs = new Set(['tests', 'doc', 'docs', '__tests__', 'examples', 'bench', 'benchmark']);
+const excludedRoot = new Set(['.env', 'bots.json', 'mods-info', '.git', 'jsconfig.json']);
+const excludedDepsDirs = new Set([
+  'tests', 'doc', 'docs', '__tests__', 'examples', 'bench', 'benchmark',
+  // Dev-only type-checking tools must not bloat the installed runtime package.
+  'typescript', '@types', 'undici-types', '.bin',
+]);
 const bedrockDataPrefix = path.join('node_modules', 'minecraft-data', 'minecraft-data', 'data', 'bedrock');
 cpSync(modbotSrc, modbotDst, {
   recursive: true,

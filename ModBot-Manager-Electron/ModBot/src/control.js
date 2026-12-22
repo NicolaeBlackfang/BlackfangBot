@@ -21,6 +21,7 @@ function validateChatMessage (message) {
 
 const BOT_ACTIONS = new Set(['pause', 'resume', 'reconnect', 'disconnect'])
 
+/** @param {{write: (text: string) => void}} output @param {object} result */
 function writeResult (output, result) {
   try {
     output.write(`${JSON.stringify({ type: 'chatResult', ...result })}\n`)
@@ -48,7 +49,7 @@ function handleBotActionCommand (options, command) {
 
 /**
  * Send one chat command to every configured bot.
- * @returns {Array<{bot:string,status:string}>} one result per configured bot
+ * @returns {Array<{bot:string,status:string,error?:string}>} one result per configured bot
  */
 function handleChatCommand (options, command) {
   const output = options.output || process.stdout
