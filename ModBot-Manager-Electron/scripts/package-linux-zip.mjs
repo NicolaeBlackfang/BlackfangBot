@@ -54,6 +54,7 @@ const resourcesApp = path.join(appRoot, 'resources/app');
 mkdirSync(resourcesApp, { recursive: true });
 cpSync(path.join(root, '.vite/build'), path.join(resourcesApp, '.vite/build'), { recursive: true });
 cpSync(path.join(root, '.vite/renderer/main_window'), path.join(resourcesApp, '.vite/renderer/main_window'), { recursive: true });
+cpSync(path.join(root, 'assets'), path.join(resourcesApp, 'assets'), { recursive: true });
 
 writeFileSync(
   path.join(resourcesApp, 'package.json'),

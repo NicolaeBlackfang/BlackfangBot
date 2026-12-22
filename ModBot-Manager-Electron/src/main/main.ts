@@ -13,7 +13,8 @@ function createWindow() {
     height: 820,
     minWidth: 900,
     minHeight: 620,
-    backgroundColor: '#111315',
+    backgroundColor: '#101215',
+    icon: path.join(__dirname, '../../assets/modbot-manager.png'),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,

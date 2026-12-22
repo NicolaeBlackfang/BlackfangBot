@@ -16,9 +16,15 @@ All notable changes to this project are documented here.
   jar upload, and name generation.
 - Passwords stay in memory, are masked in logs, and are never written to
   config.
-- Rebuilt the UI with a dynamic animated dashboard, live fleet cards, activity
-  sparkline, session ring, quick actions, toast notifications, filterable log
-  console, and responsive layout.
+- Rebuilt the UI as a flat, dense control-desk interface: crisp borders,
+  monospace telemetry, a fixed fleet table with per-bot controls, a compact
+  metric strip, grouped navigation, toast notifications, and a filterable log
+  console. Removed ambient gradients, blur blobs, animated rings, and sparklines.
+  Table cells and long paths ellipsize cleanly without horizontal overflow at
+  1280x820, 1024x700, and 900x620.
+- Replaced the old robot icon with a crisp pixel-monogram `M` logo
+  (`assets/modbot-manager.svg` and `assets/modbot-manager.png`), used for both
+  the app/window icon and the desktop launcher.
 - Cleaned up live logs: stripped terminal/Minecraft colour codes, removed npm
   banners, deduplicated repeated bot/fleet events, and fixed severity detection
   so benign messages are not marked as errors.
