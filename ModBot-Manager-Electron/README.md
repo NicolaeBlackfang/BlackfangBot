@@ -45,4 +45,13 @@ ln -sf "$HOME/Apps/modbot-manager/modbot-manager-$VERSION-linux-x64/modbot-manag
 
 - The Electron main process is the backend and starts with the app.
 - Passwords are held only in memory, masked in logs, and never saved to config.
-- Config is stored in `~/.config/modbot-manager/config.json`.
+- Config is stored in `~/.config/modbot-manager/config.json`; authorized targets
+  live in `targets.json` and saved profiles (settings only) in `profiles.json`
+  in the same folder.
+- Only loopback addresses or servers you explicitly authorize in **Safety &amp; test**
+  can be started, and a read-only preflight checks reachability before launch.
+- **Safety &amp; test** also includes a local loopback self-test
+  (`ModBot/scripts/self-test.js`) that verifies login, spawn, behaviors, chat
+  control, and clean shutdown without contacting a remote server.
+- **Bots** and the dashboard provide per-bot pause/resume/reconnect/disconnect,
+  backoff reconnect with quarantine, and an auto-stop failure threshold.

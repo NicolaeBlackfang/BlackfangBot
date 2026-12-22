@@ -11,7 +11,7 @@ All notable changes to this project are documented here.
   the app; no Rust, Cargo, or Tauri toolchain is required.
 - Secure `contextBridge` IPC with `contextIsolation: true` and
   `nodeIntegration: false`.
-- UI pages: Dashboard, Server, Bots, Accounts, Chat, Behaviors, Mods, and Logs.
+- UI pages: Dashboard, Server, Bots, Accounts, Chat, Behaviors, Mods, Safety &amp; test, Profiles, and Logs.
 - Start/stop/restart ModBot, live status and logs, chat commands, mod scan and
   jar upload, and name generation.
 - Passwords stay in memory, are masked in logs, and are never written to
@@ -27,6 +27,13 @@ All notable changes to this project are documented here.
 - Added a strict Content-Security-Policy, fixed the default mods directory,
   reused real mod scan metadata for handshakes, and made Restart reuse the
   in-memory password without writing it to disk.
+- Added an authorized-target gate and read-only server preflight (MOTD, version,
+  protocol, latency, player count) before connecting to a remote server.
+- Added a local loopback self-test (`node scripts/self-test.js`) that verifies
+  login, spawn, jump/roam/greet behaviors, chat control, and clean shutdown.
+- Added saved run profiles (settings only; never passwords), per-bot
+  pause/resume/reconnect/disconnect controls, backoff reconnect with quarantine,
+  and an auto-stop failure threshold.
 - Packaged as `modbot-manager-v0.2.0-linux-x64.zip` with a SHA256 checksum.
 
 ### Project cleanup

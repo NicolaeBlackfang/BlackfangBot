@@ -21,6 +21,11 @@ export interface Settings {
   roam_radius: number;
   greet_enabled: boolean;
   greeting: string;
+  auto_reconnect: boolean;
+  max_reconnect_attempts: number;
+  reconnect_delay_ms: number;
+  auto_stop_enabled: boolean;
+  auto_stop_threshold: number;
 }
 
 export interface ModInfo {
@@ -51,6 +56,48 @@ export interface BehaviorDto {
   reason: string;
 }
 
+export interface SavedProfile {
+  id: string;
+  name: string;
+  created_at: string;
+  updated_at: string;
+  settings: Settings;
+}
+
+export interface PreflightResult {
+  host: string;
+  port: number;
+  authorized: boolean;
+  ok: boolean;
+  checked_at: string;
+  latency_ms?: number;
+  version?: string;
+  protocol?: number;
+  motd?: string;
+  players?: { online: number; max: number };
+  warnings: string[];
+  errors: string[];
+}
+
+export interface SelfTestStep {
+  name: string;
+  ok: boolean;
+  detail: string;
+}
+
+export interface SelfTestResult {
+  running: boolean;
+  ok?: boolean;
+  started_at: string;
+  finished_at?: string;
+  duration_ms?: number;
+  steps: SelfTestStep[];
+  summary?: string;
+  error?: string;
+}
+
+export type BotAction = 'pause' | 'resume' | 'reconnect' | 'disconnect';
+
 export interface StatusSnapshot {
   state: string;
   status: string;
@@ -69,6 +116,10 @@ export interface StatusSnapshot {
   scan_in_flight: boolean;
   upload_in_flight: boolean;
   restart_pending: boolean;
+  preflight: PreflightResult | null;
+  self_test: SelfTestResult | null;
+  profiles: SavedProfile[];
+  authorized_hosts: string[];
 }
 
 export interface BootstrapDto {
@@ -92,6 +143,7 @@ export interface StartRunRequest {
   settings: Settings;
   register_password: string;
   login_password: string;
+  skip_preflight?: boolean;
 }
 
 export interface ManagerApi {
@@ -106,6 +158,14 @@ export interface ManagerApi {
   scanMods(): Promise<void>;
   uploadMods(paths: string[]): Promise<{ count: number; messages: string[] }>;
   pickModFiles(): Promise<string[]>;
+  preflight(settings?: Settings): Promise<PreflightResult>;
+  authorizeHost(host: string): Promise<string[]>;
+  revokeHost(host: string): Promise<string[]>;
+  saveProfile(name: string, settings: Settings): Promise<SavedProfile[]>;
+  deleteProfile(id: string): Promise<SavedProfile[]>;
+  applyProfile(id: string): Promise<Settings>;
+  botAction(name: string, action: BotAction): Promise<{ ok: boolean; error?: string }>;
+  runSelfTest(): Promise<SelfTestResult>;
   onStatus(cb: (status: StatusSnapshot) => void): () => void;
   onLog(cb: (entry: LogEntry) => void): () => void;
   onMods(cb: (mods: ModInfo[]) => void): () => void;

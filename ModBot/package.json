@@ -5,6 +5,7 @@
   "main": "index.js",
   "scripts": {
     "test": "node tests/smoke.js",
+    "self-test": "node scripts/self-test.js",
     "menu": "node scripts/interactive.js",
     "bot": "node scripts/run-bot.js",
     "fleet": "node scripts/run-fleet.js",

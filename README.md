@@ -80,6 +80,10 @@ To install the app-menu entry for your user (no sudo):
   `***` in the log panel.
 - `.env`, `bots.json`, generated `ModBot/mods-info/`, and `*.jar` files are
   ignored by Git. Do not bypass those rules.
+- Remote servers require explicit authorization in the manager's **Safety &amp; test**
+  page, and a read-only preflight checks reachability before starting a run.
+- The **Safety &amp; test** page also includes a loopback self-test against a
+  temporary local server (`ModBot/scripts/self-test.js`).
 - Bots do not load mod jars; only mod metadata is read for the handshake. No
   combat, weapon-firing, or player-targeting behavior is implemented.
 

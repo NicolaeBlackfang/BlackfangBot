@@ -2,9 +2,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn, ChildProcessWithoutNullStreams } from 'node:child_process';
 import { BrowserWindow, app, dialog } from 'electron';
-import type { BootstrapDto, LogEntry, ModInfo, Settings, StartRunRequest, StatusSnapshot, ValidationResult } from '../shared/types';
-import { configPath, defaultSettings, fullValidation, generateNames, loadSettings, normalizeLimits, saveSettings, startupChecks } from './config';
+import type { BotAction, BootstrapDto, LogEntry, ModInfo, PreflightResult, SavedProfile, SelfTestResult, Settings, StartRunRequest, StatusSnapshot, ValidationResult } from '../shared/types';
+import {
+  addAuthorizedHost, configPath, createProfile, fullValidation, generateNames,
+  isHostAuthorized, loadAuthorizedHosts, loadProfiles, loadSettings, normalizeLimits,
+  removeAuthorizedHost, saveProfiles, saveSettings, startupChecks,
+} from './config';
 import { loadInstalledMods, scanMods, uploadJars } from './mods';
+import { runPreflight } from './preflight';
 
 type BotState = 'waiting' | 'connecting' | 'configuring' | 'connected' | 'playing' | 'stopped' | 'error' | 'restarting';
 interface BotRow { name: string; state: BotState; progress: number; last_event: string; time: string; error: string; }
@@ -100,11 +105,20 @@ export class Manager {
   private behaviorReason = 'Running ModBot behavior tests…';
   private behaviorCheckedDir: string | null = null;
   private timer: NodeJS.Timeout | null = null;
+  private authorizedHosts: string[] = [];
+  private profiles: SavedProfile[] = [];
+  private preflight: PreflightResult | null = null;
+  private preflightKey = '';
+  private selfTest: SelfTestResult | null = null;
+  private failureTimes: number[] = [];
+  private autoStopped = false;
 
   constructor() {
     this.settings = loadSettings();
     this.mods = loadInstalledMods(this.settings.modbot_dir);
     this.rows = this.settings.names.map((n) => this.newRow(n));
+    this.authorizedHosts = loadAuthorizedHosts();
+    this.profiles = loadProfiles();
   }
 
   private newRow(name: string, state: BotState = 'waiting'): BotRow {
@@ -125,6 +139,11 @@ export class Manager {
     if (!cleaned || isNoise(cleaned)) return;
     const masked = maskLine(cleaned, this.secret ?? undefined);
     const bot = forcedBot ?? botFromLine(masked, this.settings.names);
+    // Control-channel JSON is protocol, not log output; interpret it silently.
+    if (parseChatResult(masked) || parseBotActionResult(masked)) {
+      this.interpretLine(masked, bot);
+      return;
+    }
     const level = inferLevel(masked);
     // Collapse repeated lines (e.g. two timers firing, or a bot event echoed
     // by the fleet wrapper) without hiding later occurrences of the event.
@@ -155,18 +174,51 @@ export class Manager {
       this.pushStatusToast(`Chat ${chatResult.status} for ${chatResult.bot}`);
       return;
     }
+    const actionResult = parseBotActionResult(line);
+    if (actionResult) {
+      if (actionResult.status === 'ok' || actionResult.status === 'paused' || actionResult.status === 'disconnected') {
+        if (row) set(row, 'stopped', 0, actionResult.status);
+        this.pushStatusToast(`${actionResult.name}: ${actionResult.status}`);
+      } else if (actionResult.status === 'resuming' || actionResult.status === 'reconnecting') {
+        if (row) set(row, 'connecting', 0.15, actionResult.status);
+        this.pushStatusToast(`${actionResult.name}: ${actionResult.status}`);
+      } else {
+        this.pushStatusToast(`${actionResult.name}: ${actionResult.status}`);
+      }
+      return;
+    }
     // Chat traffic is display-only; it must not rewrite bot state. Translation
     // keys such as multiplayer.player.joined are not lifecycle events.
     if (/chat\s*\[|chat\s*:/i.test(line)) return;
 
+    if (l.includes('reconnecting') || l.includes('quarantined')) this.recordFailure(line);
     if (l.includes('starting')) { if (row) set(row, 'connecting', 0.15, 'starting'); this.starting = false; }
+    if (l.includes('reconnected')) { this.failureTimes = []; if (row) set(row, 'connecting', 0.4, 'reconnected'); }
     if (l.includes('login') || l.includes('logged in')) { if (row) set(row, 'playing', 1, 'in play'); }
     if (l.includes('spawn')) { if (row) set(row, 'playing', 1, 'spawned'); }
     if (l.includes('configuration')) { if (row) set(row, 'configuring', 0.6, 'configuration'); }
     if (l.includes('connected') || l.includes('joined')) { if (row) set(row, 'connected', 0.8, 'connected'); }
-    if (l.includes('kicked')) { if (row) { set(row, 'error', 1, 'kicked'); row.error = line.slice(0, 200); this.errorMessage = `${row.name}: kicked`; } }
-    if (l.includes('error') && row && row.state !== 'stopped') { row.last_event = 'error'; row.time = nowClock(); if (!row.error) row.error = line.slice(0, 200); }
+    if (l.includes('kicked')) {
+      this.recordFailure(line);
+      if (row) { set(row, 'error', 1, 'kicked'); row.error = line.slice(0, 200); this.errorMessage = `${row.name}: kicked`; }
+    }
+    if (l.includes('error') && row && row.state !== 'stopped') { this.recordFailure(line); row.last_event = 'error'; row.time = nowClock(); if (!row.error) row.error = line.slice(0, 200); }
     if (l.includes('end:') || l.includes('disconnected') || l.includes('quit')) { if (row && row.state !== 'error') set(row, 'stopped', 1, 'stopped'); }
+  }
+
+  private recordFailure(line: string) {
+    if (!this.running || this.running.stopRequestedAt || !this.settings.auto_stop_enabled) return;
+    if (line.toLowerCase().includes('quarantined') && !line.toLowerCase().includes('fatal kick')) return;
+    const now = Date.now();
+    this.failureTimes.push(now);
+    this.failureTimes = this.failureTimes.filter((t) => now - t <= 30000);
+    const total = this.settings.names.length;
+    const threshold = Math.max(1, Math.ceil((total * this.settings.auto_stop_threshold) / 100));
+    if (this.failureTimes.length >= threshold && !this.autoStopped) {
+      this.autoStopped = true;
+      this.pushLog('system', `Auto-stop: ${this.failureTimes.length} failure(s) in 30s reached the ${this.settings.auto_stop_threshold}% threshold.`);
+      this.stopAll('Auto-stop threshold reached');
+    }
   }
 
   private pushStatusToast(text: string) {
@@ -211,6 +263,10 @@ export class Manager {
       scan_in_flight: this.scanInFlight,
       upload_in_flight: this.uploadInFlight,
       restart_pending: this.restartPending,
+      preflight: this.preflight,
+      self_test: this.selfTest,
+      profiles: this.profiles,
+      authorized_hosts: this.authorizedHosts,
     };
   }
 
@@ -246,6 +302,10 @@ export class Manager {
       this.refreshMods();
       this.runBehaviorCheck();
     }
+    if (!isHostAuthorized(this.settings.host, this.authorizedHosts)) {
+      this.preflight = null;
+      this.preflightKey = '';
+    }
     this.statusMessage = `Config saved: ${configPath()}`;
     this.pushLog('system', 'Settings saved. No passwords were written.');
     this.emitStatus();
@@ -270,6 +330,20 @@ export class Manager {
     if (this.running) return { ok: false, error: 'A run is already active.' };
     const check = this.checkRequest(request);
     if (!check.ok) return check;
+
+    const targetKey = `${request.settings.host}|${request.settings.port}|${request.settings.version}|${request.settings.modbot_dir}`;
+    if (!request.skip_preflight || this.preflightKey !== targetKey || !this.preflight?.ok) {
+      this.preflight = await runPreflight(request.settings, this.authorizedHosts);
+      this.preflightKey = targetKey;
+      this.emitStatus();
+      if (!this.preflight.ok) {
+        return { ok: false, error: `Connection preflight blocked the run: ${this.preflight.errors.join(' ')}` };
+      }
+    }
+    if (!isHostAuthorized(request.settings.host, this.authorizedHosts)) {
+      return { ok: false, error: 'Confirm you own or have permission to test this server before starting.' };
+    }
+
     // Password stays in memory only — never in saveSettings(). It is kept
     // solely so Restart can relaunch the same run.
     this.lastRequest = {
@@ -284,6 +358,9 @@ export class Manager {
     normalizeLimits(request.settings);
     const v = fullValidation(request.settings);
     if (!v.valid) return { ok: false, error: `Cannot start: ${[...v.errors, ...v.startup_errors].join(' ')}` };
+    if (!isHostAuthorized(request.settings.host, this.authorizedHosts)) {
+      return { ok: false, error: 'This server is not in your authorized targets. Confirm you own or have permission to test it first.' };
+    }
     if (request.settings.auth_enabled) {
       if (!request.register_password || !request.login_password) return { ok: false, error: 'Both password fields are required when authentication is enabled.' };
       if (request.register_password !== request.login_password) return { ok: false, error: 'Register and login passwords differ; set them to the same value.' };
@@ -345,6 +422,8 @@ export class Manager {
     };
     this.starting = true;
     this.restartPending = false;
+    this.failureTimes = [];
+    this.autoStopped = false;
     this.errorMessage = undefined;
     this.statusMessage = `Running: ${plan.display}`;
 
@@ -452,6 +531,137 @@ export class Manager {
     this.pushLog('system', `Chat command sent to all bots: ${message}`);
     this.emitStatus();
     return { ok: true };
+  }
+
+  async preflightAction(settings?: Settings): Promise<PreflightResult> {
+    const target = settings || this.settings;
+    this.preflight = await runPreflight(target, this.authorizedHosts);
+    this.preflightKey = `${target.host}|${target.port}|${target.version}|${target.modbot_dir}`;
+    if (this.preflight.ok) {
+      this.statusMessage = `Preflight OK: ${this.preflight.host}:${this.preflight.port}${this.preflight.latency_ms !== undefined ? ` (${this.preflight.latency_ms}ms)` : ''}`;
+    } else {
+      this.statusMessage = `Preflight blocked: ${this.preflight.errors.join(' ')}`;
+    }
+    for (const warning of this.preflight.warnings) this.pushLog('system', `Preflight warning: ${warning}`);
+    this.emitStatus();
+    return this.preflight;
+  }
+
+  async authorizeHost(host: string): Promise<string[]> {
+    this.authorizedHosts = addAuthorizedHost(host, this.authorizedHosts);
+    this.preflight = null;
+    this.preflightKey = '';
+    this.pushLog('system', `Authorized target saved: ${host}. No passwords were stored.`);
+    this.statusMessage = `Authorized ${host}`;
+    this.emitStatus();
+    return [...this.authorizedHosts];
+  }
+
+  async revokeHost(host: string): Promise<string[]> {
+    this.authorizedHosts = removeAuthorizedHost(host, this.authorizedHosts);
+    this.preflight = null;
+    this.preflightKey = '';
+    this.pushLog('system', `Removed authorization for ${host}.`);
+    this.statusMessage = `Revoked ${host}`;
+    this.emitStatus();
+    return [...this.authorizedHosts];
+  }
+
+  async saveProfile(name: string, settings: Settings): Promise<SavedProfile[]> {
+    this.profiles = createProfile(name, settings, this.profiles);
+    this.statusMessage = `Saved profile: ${name.trim() || 'Untitled profile'}`;
+    this.pushLog('system', `Profile saved (settings only; no passwords).`);
+    this.emitStatus();
+    return this.profiles;
+  }
+
+  async deleteProfile(id: string): Promise<SavedProfile[]> {
+    this.profiles = this.profiles.filter((p) => p.id !== id);
+    saveProfiles(this.profiles);
+    this.statusMessage = 'Profile deleted.';
+    this.emitStatus();
+    return this.profiles;
+  }
+
+  async applyProfile(id: string): Promise<Settings> {
+    const profile = this.profiles.find((p) => p.id === id);
+    if (!profile) throw new Error('Profile not found.');
+    const cloned: Settings = { ...profile.settings, names: [...profile.settings.names], common_names: [...profile.settings.common_names] };
+    this.saveConfig(cloned);
+    this.statusMessage = `Loaded profile: ${profile.name}`;
+    this.emitStatus();
+    return cloned;
+  }
+
+  async botAction(name: string, action: BotAction): Promise<{ ok: boolean; error?: string }> {
+    if (!this.running || !this.running.proc.stdin.writable) return { ok: false, error: 'No active run. Start bots first.' };
+    const valid: BotAction[] = ['pause', 'resume', 'reconnect', 'disconnect'];
+    if (!valid.includes(action)) return { ok: false, error: 'Invalid bot action.' };
+    const payload = JSON.stringify({ type: 'botAction', name, action }) + '\n';
+    this.running.proc.stdin.write(payload);
+    this.pushLog('system', `${action} requested for ${name}`);
+    this.emitStatus();
+    return { ok: true };
+  }
+
+  async runSelfTest(): Promise<SelfTestResult> {
+    if (this.selfTest?.running) return this.selfTest;
+    const startedAt = new Date().toISOString();
+    this.selfTest = { running: true, started_at: startedAt, steps: [] };
+    this.statusMessage = 'Running local loopback self-test…';
+    this.pushLog('system', 'Running local loopback self-test on 127.0.0.1 (no remote server, no password).');
+    this.emitStatus();
+
+    return new Promise<SelfTestResult>((resolve) => {
+      const proc = spawn('node', ['scripts/self-test.js'], {
+        cwd: this.settings.modbot_dir,
+        env: { ...process.env },
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+      let out = '';
+      const finish = () => {
+        this.statusMessage = this.selfTest?.ok ? 'Local self-test passed.' : 'Local self-test failed.';
+        this.emitStatus();
+        resolve(this.selfTest!);
+      };
+      const onData = (data: Buffer) => {
+        for (const line of data.toString('utf8').split(/\r?\n/).filter(Boolean)) {
+          if (line.startsWith('MODSELFTEST ')) {
+            try {
+              const parsed = JSON.parse(line.slice('MODSELFTEST '.length)) as SelfTestResult;
+              this.selfTest = { ...parsed, running: false, started_at: startedAt, finished_at: new Date().toISOString() };
+              for (const step of parsed.steps) {
+                this.pushLog('system', `Self-test ${step.ok ? 'passed' : 'FAILED'}: ${step.name} (${step.detail})`);
+              }
+            } catch { /* ignore malformed summary */ }
+          } else {
+            out += `${cleanLine(line)}\n`;
+          }
+        }
+      };
+      proc.stdout.on('data', onData);
+      proc.stderr.on('data', onData);
+      proc.on('error', (err) => {
+        this.selfTest = {
+          running: false, ok: false, started_at: startedAt, finished_at: new Date().toISOString(),
+          steps: [{ name: 'Launch', ok: false, detail: err.message }],
+          summary: 'Could not start local self-test.', error: err.message,
+        };
+        this.statusMessage = 'Self-test could not start.';
+        finish();
+      });
+      proc.on('close', (code) => {
+        if (this.selfTest?.running) {
+          const tail = out.split(/\r?\n/).filter(Boolean).slice(-5).join(' | ');
+          this.selfTest = {
+            running: false, ok: false, started_at: startedAt, finished_at: new Date().toISOString(),
+            steps: [{ name: 'Self-test', ok: false, detail: tail || `exit ${code}` }],
+            summary: 'Local self-test failed.', error: tail || `exit ${code}`,
+          };
+        }
+        finish();
+      });
+    });
   }
 
   async scanModsAction(): Promise<void> {
@@ -570,6 +780,16 @@ function parseChatResult(line: string): { bot: string; status: string } | null {
   return null;
 }
 
+function parseBotActionResult(line: string): { name: string; action: string; status: string } | null {
+  try {
+    const obj = JSON.parse(line);
+    if (obj && obj.type === 'botActionResult' && typeof obj.name === 'string' && typeof obj.status === 'string') {
+      return { name: obj.name, action: String(obj.action || ''), status: obj.status };
+    }
+  } catch { /* not json */ }
+  return null;
+}
+
 function buildLaunchPlan(settings: Settings, password: string, modsInfoFile: string) {
   const behaviors: string[] = [];
   if (settings.jump_enabled) behaviors.push('jump');
@@ -590,6 +810,9 @@ function buildLaunchPlan(settings: Settings, password: string, modsInfoFile: str
     BOT_JUMP_INTERVAL_S: String(settings.jump_interval_s),
     BOT_ROAM_RADIUS: String(settings.roam_radius),
     BOT_GREETING: settings.greet_enabled ? settings.greeting.trim() : '',
+    BOT_AUTO_RECONNECT: settings.auto_reconnect ? '1' : '0',
+    BOT_RECONNECT_MAX: String(settings.max_reconnect_attempts),
+    BOT_RECONNECT_DELAY_MS: String(settings.reconnect_delay_ms),
   };
   if (single) {
     env.BOT_USERNAME = settings.names[0];

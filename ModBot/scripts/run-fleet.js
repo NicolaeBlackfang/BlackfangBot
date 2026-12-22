@@ -65,6 +65,13 @@ fleet.on('botKicked', ({ username, reason }) => log(`[${username}] kicked:`, rea
 const stopControl = startControl({
   getBots: () => fleet.bots,
   names: fleet.entries.map((entry) => (typeof entry === 'string' ? entry : entry.username)),
+  handleBotAction: (name, action) => {
+    if (action === 'pause') return fleet.pauseBot(name) ? 'paused' : 'not_found'
+    if (action === 'disconnect') return fleet.disconnectBot(name) ? 'disconnected' : 'not_found'
+    if (action === 'resume') return fleet.resumeBot(name) ? 'resuming' : 'unavailable'
+    if (action === 'reconnect') return fleet.reconnectBot(name) ? 'reconnecting' : 'not_found'
+    return 'unsupported'
+  },
   input: process.stdin,
   output: process.stdout
 })

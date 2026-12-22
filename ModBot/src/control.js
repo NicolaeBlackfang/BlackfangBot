@@ -19,11 +19,30 @@ function validateChatMessage (message) {
   return null
 }
 
+const BOT_ACTIONS = new Set(['pause', 'resume', 'reconnect', 'disconnect'])
+
 function writeResult (output, result) {
   try {
     output.write(`${JSON.stringify({ type: 'chatResult', ...result })}\n`)
   } catch {
     // A closed stdout must not crash the running fleet.
+  }
+}
+
+/**
+ * Per-bot lifecycle command from the Manager's stdin control channel.
+ * The handler is provided by the fleet runner so one protocol stays in use.
+ */
+function handleBotActionCommand (options, command) {
+  const name = typeof command.name === 'string' ? command.name : ''
+  const action = typeof command.action === 'string' ? command.action : ''
+  if (!name) return { name, action, status: 'invalid_name' }
+  if (!BOT_ACTIONS.has(action)) return { name, action, status: 'invalid_action' }
+  if (typeof options.handleBotAction !== 'function') return { name, action, status: 'unsupported' }
+  try {
+    return { name, action, status: options.handleBotAction(name, action) || 'ok' }
+  } catch (error) {
+    return { name, action, status: 'error', error: error && error.message ? error.message : String(error) }
   }
 }
 
@@ -89,6 +108,10 @@ function startControl (options = {}) {
       // Ignore malformed or non-control lines; never terminate the fleet.
       return
     }
+    if (command && command.type === 'botAction') {
+      writeResult(output, { type: 'botActionResult', ...handleBotActionCommand(options, command) })
+      return
+    }
     if (!command || command.type !== 'chat') return
     handleChatCommand({ ...options, output }, command)
   }
@@ -120,6 +143,7 @@ function startControl (options = {}) {
 module.exports = {
   startControl,
   handleChatCommand,
+  handleBotActionCommand,
   validateChatMessage,
   MAX_MESSAGE_LENGTH
 }

@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { BootstrapDto, LogEntry, ModInfo, Settings, StatusSnapshot } from '../shared/types';
+import type { BotAction, BootstrapDto, LogEntry, ModInfo, Settings, StatusSnapshot } from '../shared/types';
 
-type Page = 'dashboard' | 'server' | 'bots' | 'accounts' | 'chat' | 'behaviors' | 'mods' | 'logs';
-type IconName = 'grid' | 'server' | 'bots' | 'shield' | 'chat' | 'spark' | 'mods' | 'logs' | 'play' | 'stop' | 'restart' | 'save' | 'refresh' | 'upload' | 'send' | 'copy' | 'download' | 'search' | 'check' | 'close' | 'eye' | 'eyeOff' | 'clock' | 'bolt' | 'warning' | 'info' | 'dice' | 'chevron' | 'trash' | 'link';
+type Page = 'dashboard' | 'server' | 'bots' | 'accounts' | 'chat' | 'behaviors' | 'mods' | 'logs' | 'safety' | 'profiles';
+type IconName = 'grid' | 'server' | 'bots' | 'shield' | 'chat' | 'spark' | 'mods' | 'logs' | 'play' | 'stop' | 'restart' | 'save' | 'refresh' | 'upload' | 'send' | 'copy' | 'download' | 'search' | 'check' | 'close' | 'eye' | 'eyeOff' | 'clock' | 'bolt' | 'warning' | 'info' | 'dice' | 'chevron' | 'trash' | 'link' | 'pause' | 'plug' | 'bookmark' | 'radar';
 type ToastKind = 'info' | 'success' | 'warn' | 'error';
 
 interface Toast { id: number; kind: ToastKind; text: string }
@@ -15,6 +15,8 @@ const NAV: { id: Page; label: string; icon: IconName }[] = [
   { id: 'chat', label: 'Chat', icon: 'chat' },
   { id: 'behaviors', label: 'Behaviors', icon: 'spark' },
   { id: 'mods', label: 'Mods', icon: 'mods' },
+  { id: 'safety', label: 'Safety & test', icon: 'radar' },
+  { id: 'profiles', label: 'Profiles', icon: 'bookmark' },
   { id: 'logs', label: 'Logs', icon: 'logs' },
 ];
 
@@ -49,6 +51,10 @@ const ICONS: Record<IconName, React.ReactNode> = {
   chevron: <><path d="M9 6l6 6-6 6"/></>,
   trash: <><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></>,
   link: <><path d="M9 15l6-6"/><path d="M10 6l2-2a4 4 0 0 1 6 6l-2 2M14 18l-2 2a4 4 0 0 1-6-6l2-2"/></>,
+  pause: <><rect x="7" y="5" width="3.5" height="14" rx="1" fill="currentColor" stroke="none"/><rect x="13.5" y="5" width="3.5" height="14" rx="1" fill="currentColor" stroke="none"/></>,
+  plug: <><path d="M9 3v5M15 3v5"/><path d="M6 8h12v3a6 6 0 0 1-6 6 6 6 0 0 1-6-6z"/><path d="M12 17v4"/></>,
+  bookmark: <><path d="M6 4h12v17l-6-4-6 4z"/></>,
+  radar: <><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><path d="M12 12l6-6"/><circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none"/></>,
 };
 
 function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
@@ -96,6 +102,8 @@ export default function App() {
   const [sourceFilter, setSourceFilter] = useState('all');
   const [autoScroll, setAutoScroll] = useState(true);
   const [modQuery, setModQuery] = useState('');
+  const [profileName, setProfileName] = useState('');
+  const [hostConsent, setHostConsent] = useState(false);
   const logRef = useRef<HTMLDivElement>(null);
   const toastId = useRef(1);
 
@@ -152,11 +160,36 @@ export default function App() {
     notify(issues.length ? 'warn' : 'success', issues.length ? `Saved with ${issues.length} issue(s): ${issues[0]}` : 'Settings saved securely.');
   });
 
-  const start = () => run('Start', async () => {
+  const start = (skipPreflight = false) => run('Start', async () => {
     if (!settings) return;
-    const res = await window.modbot.startRun({ settings, register_password: registerPw, login_password: loginPw });
+    const res = await window.modbot.startRun({ settings, register_password: registerPw, login_password: loginPw, skip_preflight: skipPreflight });
     if (res.ok) { notify('success', 'Fleet starting…'); setPage('dashboard'); }
     else notify('error', res.error || 'Could not start the run.');
+  });
+
+  const checkServer = () => run('Preflight', async () => {
+    if (!settings) return;
+    const res = await window.modbot.preflight(settings);
+    notify(res.ok ? 'success' : 'warn', res.ok ? `Server reachable: ${res.host}:${res.port}` : (res.errors[0] || 'Preflight failed.'));
+  });
+
+  const selfTest = () => run('Self-test', async () => {
+    const res = await window.modbot.runSelfTest();
+    notify(res.ok ? 'success' : 'error', res.summary || res.error || 'Self-test finished.');
+  });
+
+  const botAction = (name: string, action: BotAction) => run(action, async () => {
+    const res = await window.modbot.botAction(name, action);
+    if (!res.ok) notify('error', res.error || 'Action failed.');
+  });
+
+  const saveProfile = () => run('Profile', async () => {
+    if (!settings) return;
+    const name = profileName.trim();
+    if (!name) { notify('warn', 'Enter a profile name first.'); return; }
+    await window.modbot.saveProfile(name, settings);
+    setProfileName('');
+    notify('success', `Profile "${name}" saved (settings only).`);
   });
 
   const stop = () => run('Stop', async () => {
@@ -224,7 +257,12 @@ export default function App() {
   const state = status?.state || 'idle';
   const stateLabel = state.charAt(0).toUpperCase() + state.slice(1);
   const activeBots = status?.rows.filter((r) => r.state === 'playing' || r.state === 'connected').length ?? 0;
-  const canStart = !!status && !status.run_active && validationErrors.length === 0 && !!status.behavior.ready && !busy;
+  const currentBase = (settings?.host || '').trim().toLowerCase().replace(/:\d+$/, '');
+  const authorizedHosts = status?.authorized_hosts ?? [];
+  const isAuthorized = !!settings && (!currentBase || ['localhost', '127.0.0.1', '[::1]', '::1'].includes(currentBase) || authorizedHosts.some((h) => h.toLowerCase() === currentBase || h.toLowerCase() === settings.host.trim().toLowerCase()));
+  const preflight = status?.preflight;
+  const preflightMatches = !!preflight && !!settings && preflight.host.toLowerCase() === currentBase && (settings.port ?? 25565) === preflight.port;
+  const canStart = !!status && !status.run_active && validationErrors.length === 0 && !!status.behavior.ready && isAuthorized && !busy;
 
   const copyLogs = async () => {
     try { await navigator.clipboard.writeText(filteredLogs.map((l) => `${l.time} [${l.source}/${l.bot}] ${l.text}`).join('\n')); notify('success', 'Logs copied.'); }
@@ -290,8 +328,12 @@ export default function App() {
                     <h2>{status.run_active ? (state === 'stopping' ? 'Shutting down fleet' : 'Fleet is online') : state === 'error' ? 'Attention needed' : 'Ready when you are'}</h2>
                     <p>{status.message || 'Configure your server, then launch the bots.'}</p>
                     {validationErrors.length > 0 && <div className="inline-alert"><Icon name="warning" size={15} /> {validationErrors[0]}</div>}
+                    {!isAuthorized && <div className="inline-alert"><Icon name="shield" size={15} /> This server is not authorized. Confirm permission on the Safety &amp; test page before starting.</div>}
+                    {preflightMatches && !preflight?.ok && <div className="inline-alert"><Icon name="warning" size={15} /> Preflight blocked: {preflight?.errors.join(' ')}</div>}
                     <div className="hero-actions">
-                      <button className="btn primary" onClick={start} disabled={!canStart}><Icon name="play" size={15} /> Start fleet</button>
+                      <button className="btn primary" onClick={() => start(false)} disabled={!canStart}><Icon name="play" size={15} /> Start fleet</button>
+                      <button className="btn" onClick={checkServer} disabled={busy}><Icon name="radar" size={15} /> Check server</button>
+                      {preflightMatches && !preflight?.ok && isAuthorized && <button className="btn ghost" onClick={() => start(true)} disabled={!canStart}><Icon name="bolt" size={15} /> Start anyway</button>}
                       <button className="btn" onClick={stop} disabled={!status.run_active || busy}><Icon name="stop" size={14} /> Stop</button>
                       <button className="btn" onClick={restart} disabled={!status.run_active || busy}><Icon name="restart" size={15} /> Restart</button>
                     </div>
@@ -319,7 +361,7 @@ export default function App() {
                 <section className="card panel">
                   <div className="panel-head"><div><span className="eyebrow">Monitor</span><h3>Bot fleet</h3></div><span className="muted small">{status.rows.length} configured</span></div>
                   <div className="bot-grid">
-                    {status.rows.map((r) => <BotCard key={r.name} row={r} />)}
+                    {status.rows.map((r) => <BotCard key={r.name} row={r} active={status.run_active} onAction={botAction} />)}
                   </div>
                 </section>
                 <section className="card panel">
@@ -366,6 +408,20 @@ export default function App() {
                 <div className="row-between"><div><span className="eyebrow">Identities</span><h3>Bot names</h3></div><div className="button-row"><button className="btn" onClick={generateNames} disabled={busy}><Icon name="dice" size={15} /> Generate</button><button className="btn ghost" onClick={() => { void navigator.clipboard?.writeText(settings.names.join('\n')); notify('success', 'Names copied.'); }}><Icon name="copy" size={14} /> Copy</button></div></div>
                 <div className="name-cloud">
                   {settings.names.map((name, i) => <div className="name-chip" key={`${name}-${i}`}><span className="avatar">{name.slice(0, 2).toUpperCase()}</span><input value={name} onChange={(e) => { const next = [...settings.names]; next[i] = e.target.value; setSettings({ ...settings, names: next }); }} /><button title="Remove" onClick={() => { if (settings.names.length > 1) setSettings({ ...settings, names: settings.names.filter((_, idx) => idx !== i), bot_count: Math.max(1, settings.names.length - 1) }); }}><Icon name="close" size={12} /></button></div>)}
+                </div>
+              </section>
+              <section className="card form-card">
+                <div className="row-between"><div><span className="eyebrow accent">Recovery</span><h3>Fleet health</h3></div><span className="muted small">Control individual bots from the dashboard</span></div>
+                <div className="toggle-stack">
+                  <ToggleCard title="Auto-reconnect" description="Retry transient disconnects with backoff; quarantine bots after repeated or fatal kicks." checked={settings.auto_reconnect} onChange={(v) => safeSet('auto_reconnect', v)} icon="restart">
+                    <div className="form-grid">
+                      <NumberField label="Max attempts" value={settings.max_reconnect_attempts} onChange={(v) => safeSet('max_reconnect_attempts', v)} min={0} max={10} hint="0 disables retries." />
+                      <NumberField label="Base delay (ms)" value={settings.reconnect_delay_ms} onChange={(v) => safeSet('reconnect_delay_ms', v)} min={200} max={30000} step={200} hint="Backoff grows with each attempt." />
+                    </div>
+                  </ToggleCard>
+                  <ToggleCard title="Auto-stop on failures" description="Stop the whole run if too many bots fail within 30 seconds." checked={settings.auto_stop_enabled} onChange={(v) => safeSet('auto_stop_enabled', v)} icon="warning">
+                    <NumberField label="Failure threshold (%)" value={settings.auto_stop_threshold} onChange={(v) => safeSet('auto_stop_threshold', v)} min={10} max={100} step={5} hint="Percent of configured bots that must fail in 30s." />
+                  </ToggleCard>
                 </div>
               </section>
             </div>
@@ -422,6 +478,82 @@ export default function App() {
             </div>
           )}
 
+          {page === 'safety' && (
+            <div className="page">
+              <PageIntro eyebrow="Authorization" title="Safety & test" description="Confirm permission, preflight the target, and verify ModBot on loopback." icon="radar" />
+              <div className="safety-grid">
+                <section className="card panel">
+                  <div className="panel-head"><div><span className="eyebrow accent">Permission gate</span><h3>Authorized targets</h3></div><span className="muted small">{authorizedHosts.length} saved</span></div>
+                  <p className="muted small">Loopback addresses are always allowed. Remote servers must be authorized once before connecting.</p>
+                  <div className="target-list">
+                    {authorizedHosts.map((h) => <div key={h} className="target-row"><Icon name="shield" size={15} /><span className="mono">{h}</span><button className="icon-btn" title="Revoke authorization" onClick={() => run('Revoke', () => window.modbot.revokeHost(h))}><Icon name="trash" size={14} /></button></div>)}
+                    {authorizedHosts.length === 0 && <p className="muted small">No remote targets authorized yet.</p>}
+                  </div>
+                  <div className="consent-box">
+                    <label className="check-line"><input type="checkbox" checked={hostConsent} onChange={(e) => setHostConsent(e.target.checked)} /><span>I own <strong>{settings.host || 'this server'}</strong> or have explicit permission to test it.</span></label>
+                    <button className="btn primary small" disabled={!hostConsent || !settings.host.trim() || busy} onClick={() => run('Authorize', async () => {
+                      const list = await window.modbot.authorizeHost(settings.host);
+                      setHostConsent(false);
+                      notify('success', `Authorized. ${list.length} target(s) saved.`);
+                    })}><Icon name="check" size={14} /> Authorize server</button>
+                  </div>
+                </section>
+
+                <section className="card panel">
+                  <div className="panel-head"><div><span className="eyebrow accent">Preflight</span><h3>Server check</h3></div><button className="btn small" onClick={checkServer} disabled={busy}><Icon name="radar" size={14} /> Check server</button></div>
+                  {!preflight && <p className="muted small">Run a read-only ping to check reachability, version, and MOTD before starting. No password is used.</p>}
+                  {preflight && <div className={`preflight-result ${preflight.ok ? 'ok' : 'blocked'}`}>
+                    <div className="preflight-status"><Icon name={preflight.ok ? 'check' : 'warning'} size={18} /><strong>{preflight.ok ? 'Ready to connect' : 'Blocked'}</strong><span className="mono">{preflight.host}:{preflight.port}</span></div>
+                    <div className="preflight-meta">
+                      {preflight.latency_ms !== undefined && <span><b>Latency</b> {preflight.latency_ms} ms</span>}
+                      {preflight.version && <span><b>Version</b> {preflight.version}</span>}
+                      {preflight.protocol && <span><b>Protocol</b> {preflight.protocol}</span>}
+                      {preflight.players && <span><b>Players</b> {preflight.players.online}/{preflight.players.max}</span>}
+                    </div>
+                    {preflight.motd && <p className="preflight-motd">{preflight.motd}</p>}
+                    {preflight.errors.map((e, i) => <div key={`e${i}`} className="alert-line error"><Icon name="warning" size={14} />{e}</div>)}
+                    {preflight.warnings.map((w, i) => <div key={`w${i}`} className="alert-line warn"><Icon name="info" size={14} />{w}</div>)}
+                  </div>}
+                </section>
+
+                <section className="card panel wide">
+                  <div className="panel-head"><div><span className="eyebrow accent">Loopback</span><h3>Local self-test</h3></div><button className="btn primary small" onClick={selfTest} disabled={busy || status.self_test?.running}><Icon name="bolt" size={14} /> {status.self_test?.running ? 'Running…' : 'Run self-test'}</button></div>
+                  <p className="muted small">Starts a temporary offline server on 127.0.0.1 and checks login, spawn, jump/roam/greet behaviors, chat control, and clean shutdown. Never contacts a remote server or reads your password.</p>
+                  {status.self_test && <div className="selftest">
+                    <div className={`selftest-summary ${status.self_test.running ? 'pending' : status.self_test.ok ? 'ok' : 'blocked'}`}>
+                      <Icon name={status.self_test.running ? 'clock' : status.self_test.ok ? 'check' : 'warning'} size={16} />
+                      <span>{status.self_test.running ? 'Running local checks…' : status.self_test.summary || status.self_test.error || 'Finished.'}</span>
+                      {status.self_test.duration_ms !== undefined && <em>{status.self_test.duration_ms} ms</em>}
+                    </div>
+                    <div className="step-list">{status.self_test.steps.map((s, i) => <div key={i} className={`step ${s.ok ? 'ok' : 'fail'}`}><Icon name={s.ok ? 'check' : 'close'} size={14} /><div><strong>{s.name}</strong><small>{s.detail}</small></div></div>)}</div>
+                  </div>}
+                </section>
+              </div>
+            </div>
+          )}
+
+          {page === 'profiles' && (
+            <div className="page narrow-page">
+              <PageIntro eyebrow="Presets" title="Run profiles" description="Save and switch setups. Passwords are never included." icon="bookmark" />
+              <section className="card form-card">
+                <div className="row-between"><div><span className="eyebrow accent">Save current</span><h3>New profile</h3></div></div>
+                <div className="inline-form"><input value={profileName} onChange={(e) => setProfileName(e.target.value)} placeholder="Profile name (e.g. Test server 20 bots)" maxLength={60} onKeyDown={(e) => { if (e.key === 'Enter') saveProfile(); }} /><button className="btn primary" onClick={saveProfile} disabled={busy || !profileName.trim()}><Icon name="save" size={15} /> Save profile</button></div>
+                <p className="muted small">Stores host, version, bot count, names, recovery, and behaviors — never passwords.</p>
+              </section>
+              <section className="card panel">
+                <div className="panel-head"><div><span className="eyebrow">Saved</span><h3>Profiles</h3></div><span className="muted small">{status.profiles.length} stored</span></div>
+                <div className="profile-list">
+                  {status.profiles.map((p) => <div key={p.id} className="profile-row">
+                    <div className="profile-icon"><Icon name="bookmark" size={17} /></div>
+                    <div className="profile-copy"><strong>{p.name}</strong><small className="mono">{p.settings.host} • {p.settings.names.length} bots • {p.settings.version} • {p.settings.server_type}</small><small>Updated {new Date(p.updated_at).toLocaleString()}</small></div>
+                    <div className="button-row"><button className="btn small" onClick={() => run('Apply profile', async () => { const s = await window.modbot.applyProfile(p.id); setSettings(s); notify('success', `Loaded "${p.name}".`); })}><Icon name="check" size={14} /> Load</button><button className="icon-btn" title="Delete profile" onClick={() => run('Delete', () => window.modbot.deleteProfile(p.id))}><Icon name="trash" size={14} /></button></div>
+                  </div>)}
+                  {status.profiles.length === 0 && <div className="empty-state"><Icon name="bookmark" size={28} /><strong>No profiles yet</strong><span>Save your current settings above for one-click switching.</span></div>}
+                </div>
+              </section>
+            </div>
+          )}
+
           {page === 'logs' && (
             <div className="page logs-page">
               <PageIntro eyebrow="Diagnostics" title="Logs" description="Live output from the manager and ModBot." icon="logs" action={<div className="button-row"><button className="btn ghost" onClick={copyLogs}><Icon name="copy" size={14} /> Copy</button><button className="btn ghost" onClick={exportLogs}><Icon name="download" size={14} /> Export</button><button className="btn ghost" onClick={() => setLogs([])}><Icon name="trash" size={14} /> Clear</button></div>} />
@@ -470,9 +602,22 @@ function StatTile({ icon, label, value, sub, tone }: { icon: IconName; label: st
   return <div className={`stat-tile ${tone}`}><div className="stat-icon"><Icon name={icon} size={18} /></div><span className="stat-label">{label}</span><strong>{value}</strong><small>{sub}</small></div>;
 }
 
-function BotCard({ row }: { row: StatusSnapshot['rows'][number] }) {
+function BotCard({ row, active, onAction }: { row: StatusSnapshot['rows'][number]; active: boolean; onAction: (name: string, action: BotAction) => void }) {
   const pct = Math.round(row.progress * 100);
-  return <div className={`bot-card ${row.state}`}><div className="bot-top"><span className="bot-avatar">{row.name.slice(0, 2).toUpperCase()}</span><div className="bot-name"><strong>{row.name}</strong><small>{row.last_event}</small></div><span className={`bot-state ${row.state}`}>{row.state}</span></div><div className="progress"><span style={{ width: `${pct}%` }} /></div><div className="bot-foot"><span>{pct}%</span><time>{row.time}</time></div>{row.error && <p className="bot-error" title={row.error}>{row.error}</p>}</div>;
+  const canPause = active && row.state !== 'stopped';
+  const canResume = active && row.state === 'stopped';
+  return <div className={`bot-card ${row.state}`}>
+    <div className="bot-top"><span className="bot-avatar">{row.name.slice(0, 2).toUpperCase()}</span><div className="bot-name"><strong>{row.name}</strong><small>{row.last_event}</small></div><span className={`bot-state ${row.state}`}>{row.state}</span></div>
+    <div className="progress"><span style={{ width: `${pct}%` }} /></div>
+    <div className="bot-foot"><span>{pct}%</span><time>{row.time}</time></div>
+    {active && <div className="bot-actions">
+      <button title="Pause bot" disabled={!canPause} onClick={() => onAction(row.name, 'pause')}><Icon name="pause" size={13} /></button>
+      <button title="Resume bot" disabled={!canResume} onClick={() => onAction(row.name, 'resume')}><Icon name="play" size={13} /></button>
+      <button title="Reconnect bot" onClick={() => onAction(row.name, 'reconnect')}><Icon name="restart" size={13} /></button>
+      <button title="Disconnect bot" disabled={!canPause} onClick={() => onAction(row.name, 'disconnect')}><Icon name="plug" size={13} /></button>
+    </div>}
+    {row.error && <p className="bot-error" title={row.error}>{row.error}</p>}
+  </div>;
 }
 
 function Sparkline({ values }: { values: number[] }) {

@@ -10,7 +10,32 @@ const {
 
 const DEFAULT_MAX_BOTS = 20
 const DEFAULT_STAGGER_MS = 2000
+const DEFAULT_MAX_RECONNECT_ATTEMPTS = 3
+const DEFAULT_RECONNECT_DELAY_MS = 2000
 const NAME_PATTERN = /^[A-Za-z0-9_]{3,16}$/
+
+const MANAGER_END_REASON = /manager|paused|disconnected|reconnecting|shutdown|quitall/i
+const FATAL_KICK_REASON = /invalid|password|auth|banned|\bban\b|whitelist|not authorized|premium|account|session/i
+
+function boolFromEnv (value, fallback) {
+  if (value === undefined || value === null || value === '') return fallback
+  if (typeof value === 'boolean') return value
+  return /^1|true|yes|on$/i.test(String(value).trim())
+}
+
+function intFromEnv (value, fallback, min, max) {
+  const n = Number(value)
+  if (!Number.isFinite(n)) return fallback
+  return Math.max(min, Math.min(max, Math.floor(n)))
+}
+
+function recoveryOptions (options = {}, env = process.env) {
+  return {
+    autoReconnect: boolFromEnv(options.autoReconnect ?? env.BOT_AUTO_RECONNECT, true),
+    maxAttempts: intFromEnv(options.maxReconnectAttempts ?? env.BOT_RECONNECT_MAX, DEFAULT_MAX_RECONNECT_ATTEMPTS, 0, 10),
+    delayMs: intFromEnv(options.reconnectDelayMs ?? env.BOT_RECONNECT_DELAY_MS, DEFAULT_RECONNECT_DELAY_MS, 200, 30000)
+  }
+}
 
 function entryUsername (entry) {
   return typeof entry === 'string' ? entry : (entry && entry.username)
@@ -173,8 +198,84 @@ class Fleet extends EventEmitter {
     this._timers = []
     this._started = false
     this._spawned = 0
+    this._stopping = false
+    this._paused = new Set()
+    this._quarantined = new Set()
+    this._attempts = new Map()
+    this._active = new Map()
+    this.recovery = options.recovery || recoveryOptions(options)
     this._resolveStarted = null
     this.started = new Promise(resolve => { this._resolveStarted = resolve })
+  }
+
+  _key (name) {
+    return String(name || '').toLowerCase()
+  }
+
+  _entryFor (name) {
+    const key = this._key(name)
+    return this.entries.find(entry => this._key(entryUsername(entry)) === key)
+  }
+
+  _activeBot (name) {
+    return this._active.get(this._key(name)) || null
+  }
+
+  _forget (bot) {
+    const key = this._key(bot.options.username)
+    if (this._active.get(key) === bot) this._active.delete(key)
+    this.bots = this.bots.filter(candidate => candidate !== bot)
+  }
+
+  /** Pause one bot: disconnect it without automatic reconnect until resumed. */
+  pauseBot (name) {
+    const bot = this._activeBot(name)
+    if (!bot) return false
+    const key = this._key(name)
+    this._paused.add(key)
+    this._forget(bot)
+    bot.quit('paused by manager')
+    return true
+  }
+
+  /** Disconnect one bot and leave it paused. */
+  disconnectBot (name) {
+    return this.pauseBot(name)
+  }
+
+  /** Resume a paused or quarantined bot from its configured entry. */
+  resumeBot (name) {
+    const key = this._key(name)
+    const entry = this._entryFor(name)
+    if (!entry || this._activeBot(name)) return false
+    this._paused.delete(key)
+    this._quarantined.delete(key)
+    this._attempts.set(key, 0)
+    this._spawn(entry)
+    return true
+  }
+
+  /** Immediately reconnect one bot, bypassing the backoff timer. */
+  reconnectBot (name) {
+    const key = this._key(name)
+    const entry = this._entryFor(name)
+    if (!entry) return false
+    const bot = this._activeBot(name)
+    this._paused.delete(key)
+    this._quarantined.delete(key)
+    this._attempts.set(key, 0)
+    if (bot) {
+      this._forget(bot)
+      bot.quit('reconnecting by manager')
+    }
+    this._spawn(entry)
+    return true
+  }
+
+  quarantinedNames () {
+    return this.entries
+      .map(entryUsername)
+      .filter(name => this._quarantined.has(this._key(name)))
   }
 
   start () {
@@ -201,27 +302,64 @@ class Fleet extends EventEmitter {
 
   _spawn (entry) {
     const username = entryUsername(entry)
+    const key = this._key(username)
     const log = createLogger({ secret: this._password, prefix: `[${username}]` })
 
     try {
+      const existing = this._activeBot(username)
+      if (existing) this._forget(existing)
       const bot = new Bot(buildBotOptions(this.options, entry, this._password))
       this.bots.push(bot)
+      this._active.set(key, bot)
       this._wire(bot, log)
       this.emit('botAdded', bot)
       log('starting')
     } catch (error) {
       log('error while starting:', error)
       this.emit('botError', { username, bot: null, error })
+      this._scheduleReconnect(username, error && error.message ? error.message : String(error))
     }
 
     this._spawned += 1
     if (this._spawned >= this.entries.length) this._resolveStarted()
   }
 
+  _scheduleReconnect (username, reason) {
+    const key = this._key(username)
+    const { autoReconnect, maxAttempts, delayMs } = this.recovery
+    if (!autoReconnect || maxAttempts <= 0 || this._stopping ||
+        this._paused.has(key) || this._quarantined.has(key)) return
+
+    const attempt = (this._attempts.get(key) || 0) + 1
+    this._attempts.set(key, attempt)
+    const wait = Math.min(30000, delayMs * attempt)
+    const log = createLogger({ secret: this._password, prefix: '[fleet]' })
+
+    if (attempt > maxAttempts) {
+      this._quarantined.add(key)
+      log('quarantined', `[${username}] after ${maxAttempts} attempt(s):`, reason)
+      this.emit('botQuarantined', { username, reason, attempts: maxAttempts })
+      return
+    }
+
+    log('reconnecting', `[${username}] attempt ${attempt}/${maxAttempts} in ${wait}ms:`, reason)
+    this.emit('botReconnecting', { username, attempt, maxAttempts, delayMs: wait, reason })
+    const timer = setTimeout(() => {
+      this._timers = this._timers.filter(t => t !== timer)
+      if (this._stopping || this._paused.has(key) || this._quarantined.has(key) || this._activeBot(username)) return
+      this._spawn(this._entryFor(username))
+    }, wait)
+    this._timers.push(timer)
+  }
+
   _wire (bot, log) {
     const username = bot.options.username
+    const key = this._key(username)
 
     bot.on('login', () => {
+      const attempts = this._attempts.get(key) || 0
+      this._attempts.set(key, 0)
+      if (attempts > 0) log('reconnected', `[${username}] after ${attempts} attempt(s)`)
       log('login:', username)
       this.emit('botLogin', bot)
     })
@@ -234,13 +372,25 @@ class Fleet extends EventEmitter {
     })
     bot.on('kicked', ({ reason }) => {
       log('kicked:', reason)
+      if (FATAL_KICK_REASON.test(String(reason || ''))) {
+        this._quarantined.add(key)
+        log('quarantined', `[${username}] fatal kick:`, reason)
+        this.emit('botQuarantined', { username, reason, attempts: this._attempts.get(key) || 0 })
+      }
       this.emit('botKicked', { username, bot, reason })
     })
-    bot.on('end', reason => log('end:', reason))
+    bot.on('end', reason => {
+      log('end:', reason)
+      this._forget(bot)
+      if (this._stopping || this._paused.has(key) || this._quarantined.has(key) ||
+          MANAGER_END_REASON.test(String(reason || ''))) return
+      this._scheduleReconnect(username, String(reason || 'disconnected'))
+    })
   }
 
   /** Disconnect every bot. One failing bot does not stop the others. */
   quitAll (reason = 'Fleet shutting down') {
+    this._stopping = true
     for (const bot of this.bots) {
       try {
         bot.quit(reason)
@@ -269,6 +419,7 @@ function createFleet (options = {}) {
   const password = extractPassword(options)
   const fleetOptions = {
     ...options,
+    recovery: options.recovery || recoveryOptions(options, options.env || process.env),
     behaviors: options.behaviors === undefined
       ? parseBehaviorSettings(options.env || process.env)
       : normalizeBehaviorSettings(options.behaviors)

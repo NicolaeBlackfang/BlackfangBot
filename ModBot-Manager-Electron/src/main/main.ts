@@ -50,6 +50,14 @@ function registerIpc() {
   ipcMain.handle('app:scanMods', async () => { await manager.scanModsAction(); });
   ipcMain.handle('app:uploadMods', async (_e, paths) => manager.uploadModsAction(paths));
   ipcMain.handle('app:pickModFiles', () => manager.pickModFiles());
+  ipcMain.handle('app:preflight', (_e, settings) => manager.preflightAction(settings));
+  ipcMain.handle('app:authorizeHost', (_e, host) => manager.authorizeHost(host));
+  ipcMain.handle('app:revokeHost', (_e, host) => manager.revokeHost(host));
+  ipcMain.handle('app:saveProfile', (_e, name, settings) => manager.saveProfile(name, settings));
+  ipcMain.handle('app:deleteProfile', (_e, id) => manager.deleteProfile(id));
+  ipcMain.handle('app:applyProfile', (_e, id) => manager.applyProfile(id));
+  ipcMain.handle('app:botAction', (_e, name, action) => manager.botAction(name, action));
+  ipcMain.handle('app:runSelfTest', () => manager.runSelfTest());
 }
 
 app.whenReady().then(() => {

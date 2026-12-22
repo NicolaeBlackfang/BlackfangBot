@@ -13,6 +13,14 @@ const api: ManagerApi = {
   scanMods: () => ipcRenderer.invoke('app:scanMods'),
   uploadMods: (paths) => ipcRenderer.invoke('app:uploadMods', paths),
   pickModFiles: () => ipcRenderer.invoke('app:pickModFiles'),
+  preflight: (settings) => ipcRenderer.invoke('app:preflight', settings),
+  authorizeHost: (host) => ipcRenderer.invoke('app:authorizeHost', host),
+  revokeHost: (host) => ipcRenderer.invoke('app:revokeHost', host),
+  saveProfile: (name, settings) => ipcRenderer.invoke('app:saveProfile', name, settings),
+  deleteProfile: (id) => ipcRenderer.invoke('app:deleteProfile', id),
+  applyProfile: (id) => ipcRenderer.invoke('app:applyProfile', id),
+  botAction: (name, action) => ipcRenderer.invoke('app:botAction', name, action),
+  runSelfTest: () => ipcRenderer.invoke('app:runSelfTest'),
   onStatus: (cb) => {
     const handler = (_: unknown, payload: any) => cb(payload);
     ipcRenderer.on('bot-status', handler);
