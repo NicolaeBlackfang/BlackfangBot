@@ -7,6 +7,12 @@ All notable changes to this project are documented here.
 ### ModBot Manager (Electron)
 
 - Replaced the Tauri/Rust manager with an Electron + React + TypeScript app.
+- Moved `ModBot/` inside `ModBot-Manager-Electron/ModBot/` and bundled it with
+  its runtime dependencies into the manager zip. The installed app no longer
+  needs a separate ModBot checkout or `MODBOT_DIR`, and existing configs that
+  point at the old standalone folder migrate automatically. Removed the root
+  `scripts/` folder; release packaging now lives in
+  `ModBot-Manager-Electron/scripts/package-release.sh`.
 - The Node.js backend now runs inside Electron's main process and starts with
   the app; no Rust, Cargo, or Tauri toolchain is required.
 - Secure `contextBridge` IPC with `contextIsolation: true` and

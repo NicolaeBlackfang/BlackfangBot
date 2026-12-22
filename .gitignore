@@ -6,7 +6,7 @@ bots.json
 
 # Logs and generated, machine-specific reports
 *.log
-/ModBot/mods-info/
+/ModBot-Manager-Electron/ModBot/mods-info/
 
 # Dependencies and build output
 node_modules/

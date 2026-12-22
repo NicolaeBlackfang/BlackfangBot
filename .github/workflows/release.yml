@@ -22,19 +22,23 @@ jobs:
           node-version: '22'
           cache: 'npm'
           cache-dependency-path: |
-            ModBot/package-lock.json
+            ModBot-Manager-Electron/ModBot/package-lock.json
             ModBot-Manager-Electron/package-lock.json
 
-      - name: Install ModBot dependencies
-        working-directory: ModBot
+      - name: Install bundled ModBot dependencies
+        working-directory: ModBot-Manager-Electron/ModBot
         run: npm ci
 
       - name: Install ModBot Manager dependencies
         working-directory: ModBot-Manager-Electron
         run: npm ci
 
+      - name: Package manager zip
+        working-directory: ModBot-Manager-Electron
+        run: npm run package
+
       - name: Package release artifacts
-        run: bash scripts/package-release.sh
+        run: bash ModBot-Manager-Electron/scripts/package-release.sh
 
       - name: Attach artifacts to GitHub Release
         uses: softprops/action-gh-release@v2

@@ -8,7 +8,7 @@ import {
   isHostAuthorized, loadAuthorizedHosts, loadProfiles, loadSettings, normalizeLimits,
   removeAuthorizedHost, saveProfiles, saveSettings, startupChecks,
 } from './config';
-import { loadInstalledMods, scanMods, uploadJars } from './mods';
+import { loadInstalledMods, modsReportPath, scanMods, uploadJars } from './mods';
 import { runPreflight } from './preflight';
 
 type BotState = 'waiting' | 'connecting' | 'configuring' | 'connected' | 'playing' | 'stopped' | 'error' | 'restarting';
@@ -384,16 +384,18 @@ export class Manager {
 
     // Reuse a real scan report when available. Writing an empty `mods` array
     // here used to make every modded-server handshake start with no mod data.
-    const modsInfoFile = path.join(path.dirname(configPath()), 'mods-info.generated.json');
-    const scanReport = path.join(modbotDir, 'mods-info', 'mods.json');
+    const modsInfoFile = path.join(modsReportPath(), 'mods-info.generated.json');
+    const legacyReport = path.join(modbotDir, 'mods-info', 'mods.json');
     const loader = this.settings.server_type === 'vanilla' ? null : this.settings.server_type;
     let generated: Record<string, unknown> = { loader, mods: [] };
-    try {
-      const parsed = JSON.parse(fs.readFileSync(scanReport, 'utf8')) as Record<string, unknown>;
-      if (parsed && Array.isArray(parsed.mods)) {
-        generated = { ...parsed, loader: !parsed.loader || parsed.loader === 'NOT_FOUND' ? loader : parsed.loader };
-      }
-    } catch { /* no scan report yet — fall back to loader-only metadata */ }
+    for (const report of [legacyReport, modsInfoFile]) {
+      try {
+        const parsed = JSON.parse(fs.readFileSync(report, 'utf8')) as Record<string, unknown>;
+        if (parsed && Array.isArray(parsed.mods)) {
+          generated = { ...parsed, loader: !parsed.loader || parsed.loader === 'NOT_FOUND' ? loader : parsed.loader };
+        }
+      } catch { /* no scan report yet — fall back to loader-only metadata */ }
+    }
     fs.mkdirSync(path.dirname(modsInfoFile), { recursive: true });
     fs.writeFileSync(modsInfoFile, JSON.stringify(generated, null, 2));
 
@@ -707,7 +709,7 @@ export class Manager {
     this.behaviorReason = 'Running ModBot behavior tests…';
     this.emitStatus();
     // Run a quick offline test to ensure ModBot is usable.
-    const proc = spawn('npm', ['test'], { cwd: dir, env: { ...process.env }, stdio: ['ignore', 'pipe', 'pipe'] });
+    const proc = spawn('node', ['tests/smoke.js'], { cwd: dir, env: { ...process.env }, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';
     proc.stdout.on('data', (d) => (out += d.toString()));
     proc.stderr.on('data', (d) => (out += d.toString()));
@@ -804,6 +806,7 @@ function buildLaunchPlan(settings: Settings, password: string, modsInfoFile: str
     BOT_STAGGER_MS: String(settings.stagger_ms),
     MODS_DIR: settings.mods_dir,
     MODS_INFO_FILE: modsInfoFile,
+    MODS_INFO_OUT_DIR: modsReportPath(),
     BOT_AUTH_ENABLED: settings.auth_enabled ? '1' : '0',
     BOT_PASSWORD: settings.auth_enabled ? password : '',
     BOT_BEHAVIORS: behaviors.join(','),

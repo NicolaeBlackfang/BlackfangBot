@@ -7,7 +7,9 @@ const fs = require('fs')
 const path = require('path')
 const { DEFAULT_MODS_DIR, NOT_FOUND } = require('./modScanner')
 
-const REPORT_PATH = path.join(__dirname, '..', 'mods-info', 'mods.json')
+// Set MODS_INFO_OUT_DIR to keep generated scan reports outside the app bundle
+// (useful when ModBot is bundled inside an installed read-only application).
+const REPORT_PATH = path.join(process.env.MODS_INFO_OUT_DIR || path.join(__dirname, '..', 'mods-info'), 'mods.json')
 
 function getModsDir () {
   return process.env.MODS_DIR || DEFAULT_MODS_DIR

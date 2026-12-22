@@ -17,19 +17,8 @@ if [[ ! -x "$binary" ]]; then
   exit 1
 fi
 
-# Resolve MODBOT_DIR once, at install time. An explicit MODBOT_DIR wins;
-# otherwise use the checkout's sibling ModBot folder.
-if [[ -n "${MODBOT_DIR:-}" ]]; then
-  modbot_dir="$MODBOT_DIR"
-else
-  checkout_sibling="$(cd -- "$script_dir/../.." && pwd)/ModBot"
-  if [[ -d "$checkout_sibling" ]]; then
-    modbot_dir="$checkout_sibling"
-  else
-    modbot_dir="$(dirname -- "$binary")/ModBot"
-  fi
-fi
-
+# ModBot is bundled inside the installed app. Only pass MODBOT_DIR when the
+# caller explicitly overrides it.
 mkdir -p "$apps_dir" "$icons_dir"
 
 desktop_tmp="$(mktemp)"
@@ -44,12 +33,15 @@ sed_escape() {
 }
 
 binary_replacement="$(sed_escape "$binary")"
-modbot_replacement="$(sed_escape "$modbot_dir")"
 
 cp "$desktop_src" "$desktop_tmp"
-sed -i \
-  -e "s|^Exec=.*|Exec=env MODBOT_DIR=\"$modbot_replacement\" \"$binary_replacement\"|" \
-  "$desktop_tmp"
+if [[ -n "${MODBOT_DIR:-}" ]]; then
+  modbot_replacement="$(sed_escape "$MODBOT_DIR")"
+  exec_line="Exec=env MODBOT_DIR=\"$modbot_replacement\" \"$binary_replacement\""
+else
+  exec_line="Exec=\"$binary_replacement\""
+fi
+sed -i -e "s|^Exec=.*|$exec_line|" "$desktop_tmp"
 if ! grep -q '^TryExec=' "$desktop_tmp"; then
   sed -i "/^Exec=/a TryExec=$binary_replacement" "$desktop_tmp"
 else
@@ -71,4 +63,4 @@ fi
 echo "Installed desktop entry: $desktop_dst"
 echo "Installed icon: $icons_dir/modbot-manager.svg"
 echo "Launcher binary: $binary"
-echo "MODBOT_DIR passed to launcher: $modbot_dir"
+echo "MODBOT_DIR override: ${MODBOT_DIR:-none (using bundled ModBot)}"

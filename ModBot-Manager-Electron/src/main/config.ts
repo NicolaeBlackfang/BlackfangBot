@@ -10,15 +10,26 @@ export const DEFAULT_VERSION = '26.1.2';
 export const DEFAULT_MODS_DIR = path.join(os.homedir(), '.minecraft', 'mods');
 export const DEFAULT_MAX_BOTS = 20;
 
+export function bundledModBotDir(): string {
+  const appPath = app.getAppPath();
+  const inside = path.join(appPath, 'ModBot');
+  if (fs.existsSync(path.join(inside, 'scripts', 'run-fleet.js'))) return inside;
+  // Development fallback before the first rebuild of ModBot-Manager-Electron.
+  const sibling = path.resolve(appPath, '../ModBot');
+  if (fs.existsSync(path.join(sibling, 'scripts', 'run-fleet.js'))) return sibling;
+  return inside;
+}
+
+export function validModBotDir(dir: string): boolean {
+  return !!dir
+    && fs.existsSync(path.join(dir, 'scripts', 'run-fleet.js'))
+    && fs.existsSync(path.join(dir, 'node_modules'));
+}
+
 export function defaultSettings(): Settings {
   const envDir = process.env.MODBOT_DIR?.trim();
-  const appPath = app.getAppPath();
-  const siblingModBot = app.isPackaged
-    ? path.resolve(appPath, '../../ModBot')
-    : path.resolve(appPath, '../ModBot');
-  const fallback = fs.existsSync(siblingModBot) ? siblingModBot : 'ModBot';
   return {
-    modbot_dir: envDir || fallback,
+    modbot_dir: envDir || bundledModBotDir(),
     mods_dir: DEFAULT_MODS_DIR,
     host: '',
     port: null,
@@ -62,6 +73,11 @@ export function loadSettings(): Settings {
     merged.names = Array.isArray(parsed.names) ? parsed.names.map(String) : d.names;
     merged.common_names = Array.isArray(parsed.common_names) ? parsed.common_names.map(String) : d.common_names;
     if (merged.port === 0 || merged.port === undefined) merged.port = merged.port === 0 ? null : (parsed.port ?? null);
+    // Seamless upgrade: configs pointing at the old standalone ModBot folder
+    // now fall back to the copy bundled inside the manager.
+    if (!validModBotDir(merged.modbot_dir) && validModBotDir(d.modbot_dir)) {
+      merged.modbot_dir = d.modbot_dir;
+    }
     normalizeLimits(merged);
     return merged;
   } catch {
@@ -214,16 +230,9 @@ export function validateHost(value: string): string[] {
 export function startupChecks(settings: Settings): string[] {
   const errors: string[] = [];
   const available = (cmd: string) => spawnSync(cmd, ['--version'], { encoding: 'utf8', timeout: 5000 }).status === 0;
-  if (!available('node')) errors.push('`node` not found. Install Node.js 22+ (Arch: `sudo pacman -S --needed nodejs npm`).');
-  if (!available('npm')) errors.push('`npm` not found. Install npm (Arch: `sudo pacman -S --needed nodejs npm`).');
-  const dir = settings.modbot_dir;
-  if (!dir || !fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) {
-    errors.push(`ModBot folder not found: ${dir || '(empty)'}. Set the ModBot folder or MODBOT_DIR.`);
-  } else {
-    if (!fs.existsSync(path.join(dir, 'package.json'))) errors.push(`ModBot package.json not found in ${dir}.`);
-    if (!fs.existsSync(path.join(dir, 'node_modules'))) {
-      errors.push(`ModBot dependencies missing in ${dir}. Run: (cd ${shellQuote(dir)} && npm install)`);
-    }
+  if (!available('node')) errors.push('`node` not found. Install Node.js 22+ (Arch: `sudo pacman -S --needed nodejs`).');
+  if (!validModBotDir(settings.modbot_dir)) {
+    errors.push(`Bundled ModBot is missing or incomplete at ${settings.modbot_dir || '(empty)'}. Reinstall the manager or choose a complete ModBot folder.`);
   }
   return errors;
 }

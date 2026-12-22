@@ -1,18 +1,18 @@
 # ModBot Manager (Electron)
 
-Electron + React + TypeScript replacement for the old Tauri/Rust manager. It launches and monitors the existing Node.js `ModBot` project.
+Electron + React + TypeScript replacement for the old Tauri/Rust manager. It bundles the Node.js `ModBot` library and its runtime dependencies, so the installed app is self-contained.
 
 ## Requirements
 
 - Arch Linux
-- Node.js 22+ and npm
-- ModBot folder with `npm install` already run
+- Node.js 22+ (to run the bundled ModBot scripts)
+- npm only when installing/building from source
 - Rust is not required
 
 ## Develop
 
 ```bash
-cd ModBot-Manager-Electron
+cd ModBot-Manager-Electron/ModBot && npm install && cd ..
 npm install
 npm start
 ```
@@ -20,12 +20,12 @@ npm start
 ## Build zip package
 
 ```bash
-npm run make
+npm run package
 # output: out/make/zip/linux/x64/modbot-manager-v0.2.0-linux-x64.zip
 # checksum: out/make/zip/linux/x64/modbot-manager-v0.2.0-linux-x64.sha256
 ```
 
-The package script bundles the renderer with Vite, bundles the Electron main/preload code with esbuild, extracts the pinned Electron binary, and writes a ready-to-unpack Linux x64 zip. No Rust toolchain is involved.
+The package script bundles the renderer with Vite, bundles the Electron main/preload code with esbuild, copies `assets/` and `ModBot/` (with only the PC Minecraft data and runtime dependencies) into `resources/app`, extracts the pinned Electron binary, and writes a ready-to-unpack Linux x64 zip. No Rust toolchain is involved.
 
 ## Direct download commands (copy-paste)
 
@@ -51,7 +51,7 @@ ln -sf "$HOME/Apps/modbot-manager/modbot-manager-$VERSION-linux-x64/modbot-manag
 - Only loopback addresses or servers you explicitly authorize in **Safety &amp; test**
   can be started, and a read-only preflight checks reachability before launch.
 - **Safety &amp; test** also includes a local loopback self-test
-  (`ModBot/scripts/self-test.js`) that verifies login, spawn, behaviors, chat
+  (`ModBot/scripts/self-test.js` inside the bundled copy) that verifies login, spawn, behaviors, chat
   control, and clean shutdown without contacting a remote server.
 - **Bots** and the dashboard provide per-bot pause/resume/reconnect/disconnect,
   backoff reconnect with quarantine, and an auto-stop failure threshold.

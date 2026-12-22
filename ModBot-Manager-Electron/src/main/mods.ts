@@ -2,14 +2,17 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import type { ModInfo, Settings } from '../shared/types';
+import { configPath } from './config';
 
-export function loadInstalledMods(modbotDir: string): ModInfo[] {
-  const report = path.join(modbotDir, 'mods-info', 'mods.json');
+export function modsReportPath(): string {
+  return path.dirname(configPath());
+}
+
+function readModsReport(file: string): ModInfo[] | null {
   try {
-    const raw = fs.readFileSync(report, 'utf8');
-    const parsed = JSON.parse(raw) as { mods?: any[] };
-    const mods = Array.isArray(parsed.mods) ? parsed.mods : [];
-    return mods.map((m) => ({
+    const parsed = JSON.parse(fs.readFileSync(file, 'utf8')) as { mods?: any[] };
+    if (!Array.isArray(parsed.mods)) return null;
+    return parsed.mods.map((m) => ({
       file: String(m.file ?? ''),
       loader: String(m.loader ?? ''),
       id: String(m.id ?? ''),
@@ -17,21 +20,27 @@ export function loadInstalledMods(modbotDir: string): ModInfo[] {
       version: String(m.version ?? ''),
     }));
   } catch {
-    return [];
+    return null;
   }
+}
+
+export function loadInstalledMods(modbotDir: string): ModInfo[] {
+  return readModsReport(path.join(modsReportPath(), 'mods-info.generated.json'))
+    ?? readModsReport(path.join(modbotDir, 'mods-info', 'mods.json'))
+    ?? [];
 }
 
 export function scanMods(settings: Settings): Promise<{ logs: string[]; error?: string; mods: ModInfo[] }> {
   return new Promise((resolve) => {
-    const child = spawn('npm', ['run', 'scan-mods'], {
+    const child = spawn('node', ['scripts/scan-mods.js'], {
       cwd: settings.modbot_dir,
-      env: { ...process.env, MODS_DIR: settings.mods_dir },
+      env: { ...process.env, MODS_DIR: settings.mods_dir, MODS_INFO_OUT_DIR: modsReportPath() },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     const logs: string[] = [];
     child.stdout.on('data', (d) => d.toString('utf8').split(/\r?\n/).filter(Boolean).forEach((l: string) => logs.push(`[scan-mods] ${l}`)));
     child.stderr.on('data', (d) => d.toString('utf8').split(/\r?\n/).filter(Boolean).forEach((l: string) => logs.push(`[scan-mods:stderr] ${l}`)));
-    child.on('error', (err) => resolve({ logs, error: `spawn npm scan-mods: ${err.message}`, mods: loadInstalledMods(settings.modbot_dir) }));
+    child.on('error', (err) => resolve({ logs, error: `spawn node scripts/scan-mods.js: ${err.message}`, mods: loadInstalledMods(settings.modbot_dir) }));
     child.on('close', (code) => {
       resolve({ logs, error: code === 0 ? undefined : `scan-mods exited with code ${code}`, mods: loadInstalledMods(settings.modbot_dir) });
     });

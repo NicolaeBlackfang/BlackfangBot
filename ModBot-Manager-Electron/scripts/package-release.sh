@@ -1,21 +1,22 @@
 #!/usr/bin/env bash
-# Build the release artifact set from already-built project outputs.
-# Usage: bash scripts/package-release.sh
+# Build the release artifact set from the packaged Electron app and bundled ModBot.
+# Usage: bash ModBot-Manager-Electron/scripts/package-release.sh
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-DIST="$ROOT/dist"
+REPO="$(cd "$ROOT/.." && pwd)"
+DIST="$REPO/dist"
 VERSION="$(node -p "require('$ROOT/ModBot/package.json').version")"
-MANAGER_VERSION="$(node -p "require('$ROOT/ModBot-Manager-Electron/package.json').version")"
+MANAGER_VERSION="$(node -p "require('$ROOT/package.json').version")"
 
-MANAGER_ZIP_DIR="$ROOT/ModBot-Manager-Electron/out/make/zip/linux/x64"
+MANAGER_ZIP_DIR="$ROOT/out/make/zip/linux/x64"
 MANAGER_ARTIFACT="modbot-manager-v${MANAGER_VERSION}-linux-x64.zip"
 MANAGER_SHA="modbot-manager-v${MANAGER_VERSION}-linux-x64.sha256"
 MODBOT_ARTIFACT="modbot-${VERSION}.zip"
 
 if [[ ! -f "$MANAGER_ZIP_DIR/$MANAGER_ARTIFACT" ]]; then
 	echo "Missing manager package: $MANAGER_ZIP_DIR/$MANAGER_ARTIFACT" >&2
-	echo "Build it first with: cd ModBot-Manager-Electron && npm run make" >&2
+	echo "Build it first with: cd ModBot-Manager-Electron && npm run package" >&2
 	exit 1
 fi
 

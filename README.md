@@ -10,8 +10,8 @@ Minecraft server. This folder is the Git repository root.
 
 | Folder | What it is | Start here? |
 | --- | --- | --- |
-| [ModBot-Manager-Electron/](ModBot-Manager-Electron/README.md) | Electron + React + TypeScript desktop app (Node.js backend in the Electron main process) that starts, monitors, and stops ModBot runs. | **Yes — normal users start here.** |
-| [ModBot/](ModBot/README.md) | Node.js bot library: one bot or a fleet, chat/auth handling, and mod-handshake metadata. | Developers and CLI users: [START_HERE.md](ModBot/START_HERE.md). |
+| [ModBot-Manager-Electron/](ModBot-Manager-Electron/README.md) | Electron + React + TypeScript desktop app with the Node.js bot library bundled inside it. Starts, monitors, and stops ModBot runs. | **Yes — normal users start here.** |
+| [ModBot-Manager-Electron/ModBot/](ModBot-Manager-Electron/ModBot/README.md) | Bundled Node.js bot library: one bot or a fleet, chat/auth handling, and mod-handshake metadata. | Developers and CLI users: [START_HERE.md](ModBot-Manager-Electron/ModBot/START_HERE.md). |
 
 Normal users should use **ModBot-Manager-Electron**. If you want to modify the
 bot library or run it from a terminal, use **ModBot** directly.
@@ -40,8 +40,9 @@ ln -sf "$HOME/Apps/modbot-manager/modbot-manager-$VERSION-linux-x64/modbot-manag
 ## Requirements
 
 - **Arch Linux** (x86_64) for the desktop app and app-menu entry.
-- **Node.js 22+ and npm** for ModBot. The manager does not replace ModBot; it
-  launches it with environment variables.
+- **Node.js 22+** to run the bundled ModBot scripts (`npm` is only needed when
+  installing from source). The installed manager is self-contained: ModBot and
+  its runtime dependencies ship inside the zip.
 - **No Rust, Cargo, Tauri, or Java toolchain** is needed to build or run the app.
 - **A Java Edition Minecraft server** you are allowed to test against, with the
   matching mod jars in your local `mods` folder for the handshake scan.
@@ -49,23 +50,23 @@ ln -sf "$HOME/Apps/modbot-manager/modbot-manager-$VERSION-linux-x64/modbot-manag
 ## Quick start from source
 
 ```bash
-# 1. Install ModBot's dependencies once (from this repository root)
-cd ModBot
+# 1. Install the bundled ModBot's dependencies once
+cd ModBot-Manager-Electron/ModBot
 npm install
-cp .env.example .env       # then edit .env locally; never commit it
+cp .env.example .env       # optional; never commit it
 npm test                   # offline checks only
 
 # 2. Build and run the Electron manager
-cd ../ModBot-Manager-Electron
+cd ..
 npm install
-npm run make               # builds out/make/zip/linux/x64/*.zip
+npm run package            # builds out/make/zip/linux/x64/*.zip
 npm start                  # or run the packaged binary directly
 ```
 
-The manager can find ModBot through its **ModBot folder** setting, the
-`MODBOT_DIR` environment variable, or the `ModBot/` folder next to the source
-checkout. No absolute source path is required. It checks for `node`, `npm`, and
-ModBot's `node_modules` at startup.
+The manager uses the **bundled ModBot** inside `ModBot-Manager-Electron/ModBot`
+by default. You can override it with the **ModBot folder** setting or the
+`MODBOT_DIR` environment variable. At startup it checks for `node` and a
+complete ModBot installation.
 
 To install the app-menu entry for your user (no sudo):
 
@@ -78,12 +79,12 @@ To install the app-menu entry for your user (no sudo):
 - Passwords are kept in memory by the manager and passed to ModBot through the
   environment. They are **not** written to the manager config and are masked as
   `***` in the log panel.
-- `.env`, `bots.json`, generated `ModBot/mods-info/`, and `*.jar` files are
-  ignored by Git. Do not bypass those rules.
+- `.env`, `bots.json`, generated `ModBot-Manager-Electron/ModBot/mods-info/`,
+  and `*.jar` files are ignored by Git. Do not bypass those rules.
 - Remote servers require explicit authorization in the manager's **Safety &amp; test**
   page, and a read-only preflight checks reachability before starting a run.
 - The **Safety &amp; test** page also includes a loopback self-test against a
-  temporary local server (`ModBot/scripts/self-test.js`).
+  temporary local server (`ModBot-Manager-Electron/ModBot/scripts/self-test.js`).
 - Bots do not load mod jars; only mod metadata is read for the handshake. No
   combat, weapon-firing, or player-targeting behavior is implemented.
 

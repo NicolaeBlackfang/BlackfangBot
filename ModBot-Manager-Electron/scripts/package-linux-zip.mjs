@@ -56,6 +56,34 @@ cpSync(path.join(root, '.vite/build'), path.join(resourcesApp, '.vite/build'), {
 cpSync(path.join(root, '.vite/renderer/main_window'), path.join(resourcesApp, '.vite/renderer/main_window'), { recursive: true });
 cpSync(path.join(root, 'assets'), path.join(resourcesApp, 'assets'), { recursive: true });
 
+// Bundle ModBot (and its runtime dependencies) so the installed manager is
+// self-contained: no separate ModBot folder or external node_modules needed.
+const modbotSrc = path.join(root, 'ModBot');
+const modbotDst = path.join(resourcesApp, 'ModBot');
+const excludedRoot = new Set(['.env', 'bots.json', 'mods-info', '.git']);
+const excludedDepsDirs = new Set(['tests', 'doc', 'docs', '__tests__', 'examples', 'bench', 'benchmark']);
+const bedrockDataPrefix = path.join('node_modules', 'minecraft-data', 'minecraft-data', 'data', 'bedrock');
+cpSync(modbotSrc, modbotDst, {
+  recursive: true,
+  filter: (src) => {
+    const rel = path.relative(modbotSrc, src);
+    if (!rel) return true;
+    const parts = rel.split(path.sep);
+    if (excludedRoot.has(parts[0])) return false;
+    if (src.toLowerCase().endsWith('.jar') || src.toLowerCase().endsWith('.log')) return false;
+    if (parts[0] !== 'node_modules') return true;
+    // Skip Bedrock version data (~395 MB), but keep bedrock/common which
+    // minecraft-data requires at module load time even for Java Edition.
+    if (rel.startsWith(bedrockDataPrefix + path.sep)) {
+      const sub = rel.slice(bedrockDataPrefix.length + 1).split(path.sep)[0];
+      if (sub !== 'common' && sub !== 'latest') return false;
+    }
+    if (parts.slice(1).some((seg) => excludedDepsDirs.has(seg))) return false;
+    if (/\.(d\.ts|md|map)$/i.test(src)) return false;
+    return true;
+  },
+});
+
 writeFileSync(
   path.join(resourcesApp, 'package.json'),
   JSON.stringify({
