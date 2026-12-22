@@ -9,10 +9,10 @@ let manager: Manager;
 
 function createWindow() {
   const win = new BrowserWindow({
-    width: 1100,
-    height: 740,
-    minWidth: 800,
-    minHeight: 600,
+    width: 1280,
+    height: 820,
+    minWidth: 900,
+    minHeight: 620,
     backgroundColor: '#111315',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -21,6 +21,15 @@ function createWindow() {
       sandbox: false,
     },
   });
+
+  if (process.env.MODBOT_DEBUG) {
+    win.webContents.on('console-message', (_e, _level, message, line, source) => {
+      console.log(`[renderer] ${message} (${source}:${line})`);
+    });
+    win.webContents.on('did-fail-load', (_e, code, description, url) => {
+      console.error(`[renderer] load failed ${code}: ${description} — ${url}`);
+    });
+  }
 
   if (MAIN_WINDOW_VITE_DEV_SERVER_URL) {
     win.loadURL(MAIN_WINDOW_VITE_DEV_SERVER_URL);
@@ -48,7 +57,8 @@ app.whenReady().then(() => {
   registerIpc();
   createWindow();
   manager.startTicker();
-  // run behavior check after window is ready-ish
+  // Run the offline ModBot checks shortly after the window appears so the
+  // Start button is only enabled once the bot library is known to work.
   setTimeout(() => manager.runBehaviorCheck(), 800);
 
   app.on('activate', () => {

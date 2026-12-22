@@ -1,28 +1,83 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { BootstrapDto, LogEntry, ModInfo, Settings, StatusSnapshot } from '../shared/types';
 
 type Page = 'dashboard' | 'server' | 'bots' | 'accounts' | 'chat' | 'behaviors' | 'mods' | 'logs';
+type IconName = 'grid' | 'server' | 'bots' | 'shield' | 'chat' | 'spark' | 'mods' | 'logs' | 'play' | 'stop' | 'restart' | 'save' | 'refresh' | 'upload' | 'send' | 'copy' | 'download' | 'search' | 'check' | 'close' | 'eye' | 'eyeOff' | 'clock' | 'bolt' | 'warning' | 'info' | 'dice' | 'chevron' | 'trash' | 'link';
+type ToastKind = 'info' | 'success' | 'warn' | 'error';
 
-const PAGES: { id: Page; label: string }[] = [
-  { id: 'dashboard', label: 'Dashboard' },
-  { id: 'server', label: 'Server' },
-  { id: 'bots', label: 'Bots' },
-  { id: 'accounts', label: 'Accounts' },
-  { id: 'chat', label: 'Chat' },
-  { id: 'behaviors', label: 'Behaviors' },
-  { id: 'mods', label: 'Mods' },
-  { id: 'logs', label: 'Logs' },
+interface Toast { id: number; kind: ToastKind; text: string }
+
+const NAV: { id: Page; label: string; icon: IconName }[] = [
+  { id: 'dashboard', label: 'Dashboard', icon: 'grid' },
+  { id: 'server', label: 'Server', icon: 'server' },
+  { id: 'bots', label: 'Bots', icon: 'bots' },
+  { id: 'accounts', label: 'Accounts', icon: 'shield' },
+  { id: 'chat', label: 'Chat', icon: 'chat' },
+  { id: 'behaviors', label: 'Behaviors', icon: 'spark' },
+  { id: 'mods', label: 'Mods', icon: 'mods' },
+  { id: 'logs', label: 'Logs', icon: 'logs' },
 ];
 
-function PageHeader({ title, right }: { title: string; right?: React.ReactNode }) {
-  return <div className="page-head"><h2>{title}</h2>{right}</div>;
+const ICONS: Record<IconName, React.ReactNode> = {
+  grid: <><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></>,
+  server: <><rect x="3" y="4" width="18" height="6" rx="2"/><rect x="3" y="14" width="18" height="6" rx="2"/><circle cx="7" cy="7" r="1" fill="currentColor" stroke="none"/><circle cx="7" cy="17" r="1" fill="currentColor" stroke="none"/></>,
+  bots: <><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V5"/><circle cx="12" cy="3.5" r="1.2"/><circle cx="9" cy="14" r="1"/><circle cx="15" cy="14" r="1"/><path d="M9 18h6"/></>,
+  shield: <><path d="M12 3l7 3v5c0 4.4-3 8.2-7 10-4-1.8-7-5.6-7-10V6z"/><path d="M9 12l2 2 4-4"/></>,
+  chat: <><path d="M20 15a3 3 0 0 1-3 3H9l-5 3v-6a3 3 0 0 1-1-2V7a3 3 0 0 1 3-3h11a3 3 0 0 1 3 3z"/><path d="M8 10h8M8 13h5"/></>,
+  spark: <><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M18 16l.8 2.2L21 19l-2.2.8L18 22l-.8-2.2L15 19l2.2-.8z"/></>,
+  mods: <><path d="M4 7l8-4 8 4-8 4z"/><path d="M4 7v10l8 4 8-4V7"/><path d="M12 11v10"/></>,
+  logs: <><path d="M5 4h14v16H5z"/><path d="M8 8h8M8 12h8M8 16h5"/></>,
+  play: <><path d="M8 5l11 7-11 7z" fill="currentColor" stroke="none"/></>,
+  stop: <><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" stroke="none"/></>,
+  restart: <><path d="M20 11a8 8 0 1 0-2.3 6.2"/><path d="M20 5v6h-6"/></>,
+  save: <><path d="M5 4h11l3 3v13H5z"/><path d="M8 4v6h8V4M8 20v-6h8v6"/></>,
+  refresh: <><path d="M20 11a8 8 0 1 0-2.3 6.2"/><path d="M20 5v6h-6"/></>,
+  upload: <><path d="M12 16V4"/><path d="M7 9l5-5 5 5"/><path d="M4 16v3h16v-3"/></>,
+  send: <><path d="M21 3L3 10l7 3 3 7z"/><path d="M10 13l11-10"/></>,
+  copy: <><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></>,
+  download: <><path d="M12 4v12"/><path d="M7 11l5 5 5-5"/><path d="M4 20h16"/></>,
+  search: <><circle cx="11" cy="11" r="6"/><path d="M16 16l4 4"/></>,
+  check: <><path d="M5 12l4 4 10-10"/></>,
+  close: <><path d="M6 6l12 12M18 6L6 18"/></>,
+  eye: <><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z"/><circle cx="12" cy="12" r="2.5"/></>,
+  eyeOff: <><path d="M3 3l18 18"/><path d="M10.6 6.2A10.8 10.8 0 0 1 12 6c6.5 0 10 6 10 6a17 17 0 0 1-3.4 3.8M6.6 8.4C4 10 2 12 2 12s3.5 6 10 6a10 10 0 0 0 3.3-.5"/></>,
+  clock: <><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></>,
+  bolt: <><path d="M13 2L5 13h6l-1 9 9-12h-6z"/></>,
+  warning: <><path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17h.01"/></>,
+  info: <><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7h.01"/></>,
+  dice: <><rect x="4" y="4" width="16" height="16" rx="3"/><circle cx="9" cy="9" r="1" fill="currentColor" stroke="none"/><circle cx="15" cy="9" r="1" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="9" cy="15" r="1" fill="currentColor" stroke="none"/><circle cx="15" cy="15" r="1" fill="currentColor" stroke="none"/></>,
+  chevron: <><path d="M9 6l6 6-6 6"/></>,
+  trash: <><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></>,
+  link: <><path d="M9 15l6-6"/><path d="M10 6l2-2a4 4 0 0 1 6 6l-2 2M14 18l-2 2a4 4 0 0 1-6-6l2-2"/></>,
+};
+
+function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
+  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{ICONS[name]}</svg>;
 }
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return <label className="field"><span>{label}</span>{children}</label>;
+function parseDuration(value: string): number {
+  const m = value.match(/(\d+)m\s*(\d+)s/);
+  return m ? Number(m[1]) * 60 + Number(m[2]) : 0;
 }
 
-function App() {
+function buildSparkline(logs: LogEntry[], buckets = 32): number[] {
+  const now = Date.now();
+  const out = Array.from({ length: buckets }, () => 0);
+  for (const log of logs) {
+    const [h, m, s] = log.time.split(':').map(Number);
+    if ([h, m, s].some((n) => Number.isNaN(n))) continue;
+    const t = new Date();
+    t.setHours(h, m, s, 0);
+    const age = now - t.getTime();
+    if (age < 0 || age > 60000) continue;
+    const idx = buckets - 1 - Math.floor((age / 60000) * buckets);
+    if (idx >= 0 && idx < buckets) out[idx] += 1;
+  }
+  const max = Math.max(1, ...out);
+  return out.map((v) => v / max);
+}
+
+export default function App() {
   const [boot, setBoot] = useState<BootstrapDto | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [status, setStatus] = useState<StatusSnapshot | null>(null);
@@ -31,219 +86,359 @@ function App() {
   const [page, setPage] = useState<Page>('dashboard');
   const [registerPw, setRegisterPw] = useState('');
   const [loginPw, setLoginPw] = useState('');
+  const [showPw, setShowPw] = useState(false);
   const [chat, setChat] = useState('');
-  const [toast, setToast] = useState<{ kind: 'info' | 'error'; text: string } | null>(null);
+  const [toasts, setToasts] = useState<Toast[]>([]);
   const [busy, setBusy] = useState(false);
+  const [clock, setClock] = useState(new Date());
+  const [logQuery, setLogQuery] = useState('');
+  const [levelFilter, setLevelFilter] = useState<'all' | 'info' | 'warn' | 'error'>('all');
+  const [sourceFilter, setSourceFilter] = useState('all');
+  const [autoScroll, setAutoScroll] = useState(true);
+  const [modQuery, setModQuery] = useState('');
+  const logRef = useRef<HTMLDivElement>(null);
+  const toastId = useRef(1);
 
-  const notify = (kind: 'info' | 'error', text: string) => {
-    setToast({ kind, text });
-    window.setTimeout(() => setToast(null), 4000);
-  };
+  const notify = useCallback((kind: ToastKind, text: string) => {
+    const id = toastId.current++;
+    setToasts((prev) => [...prev.slice(-3), { id, kind, text }]);
+    window.setTimeout(() => setToasts((prev) => prev.filter((t) => t.id !== id)), 4500);
+  }, []);
 
   useEffect(() => {
     let alive = true;
     (async () => {
-      const b = await window.modbot.getBootstrap();
-      if (!alive) return;
-      setBoot(b); setSettings(b.settings); setStatus(b.status); setMods(b.mods);
+      try {
+        const b = await window.modbot.getBootstrap();
+        if (!alive) return;
+        setBoot(b); setSettings(b.settings); setStatus(b.status); setMods(b.mods);
+      } catch (e: any) {
+        if (alive) notify('error', e?.message || 'Could not load ModBot Manager.');
+      }
     })();
-    const offStatus = window.modbot.onStatus((s) => setStatus(s));
-    const offLog = window.modbot.onLog((l) => setLogs((prev) => {
-      const next = [...prev, l];
-      return next.length > 4000 ? next.slice(next.length - 4000) : next;
-    }));
-    const offMods = window.modbot.onMods((m) => setMods(m));
-    return () => { alive = false; offStatus(); offLog(); offMods(); };
+    const offStatus = window.modbot.onStatus(setStatus);
+    const offLog = window.modbot.onLog((entry) => setLogs((prev) => [...prev, entry].slice(-4000)));
+    const offMods = window.modbot.onMods(setMods);
+    const offToast = window.modbot.onToast((t) => notify(t.kind as ToastKind, t.text));
+    return () => { alive = false; offStatus(); offLog(); offMods(); offToast(); };
+  }, [notify]);
+
+  useEffect(() => {
+    const id = window.setInterval(() => setClock(new Date()), 1000);
+    return () => window.clearInterval(id);
   }, []);
 
+  useEffect(() => {
+    if (autoScroll && page === 'logs' && logRef.current) {
+      logRef.current.scrollTop = logRef.current.scrollHeight;
+    }
+  }, [logs, autoScroll, page]);
+
+  const run = useCallback(async (label: string, fn: () => Promise<unknown>) => {
+    setBusy(true);
+    try { await fn(); }
+    catch (e: any) { notify('error', `${label}: ${e?.message || String(e)}`); }
+    finally { setBusy(false); }
+  }, [notify]);
+
   const safeSet = <K extends keyof Settings>(key: K, value: Settings[K]) => {
-    setSettings((s) => s ? { ...s, [key]: value } : s);
+    setSettings((s) => (s ? { ...s, [key]: value } : s));
   };
 
-  const save = async () => {
+  const save = () => run('Save', async () => {
     if (!settings) return;
-    setBusy(true);
-    try {
-      const v = await window.modbot.saveConfig(settings);
-      notify(v.valid ? 'info' : 'error', v.valid ? 'Settings saved.' : `Settings saved with issues: ${[...v.errors, ...v.startup_errors].join(' ')}`);
-    } catch (e: any) { notify('error', e?.message || String(e)); }
-    setBusy(false);
-  };
+    const v = await window.modbot.saveConfig(settings);
+    const issues = [...v.errors, ...v.startup_errors];
+    notify(issues.length ? 'warn' : 'success', issues.length ? `Saved with ${issues.length} issue(s): ${issues[0]}` : 'Settings saved securely.');
+  });
 
-  const start = async () => {
+  const start = () => run('Start', async () => {
     if (!settings) return;
-    setBusy(true);
     const res = await window.modbot.startRun({ settings, register_password: registerPw, login_password: loginPw });
-    if (!res.ok) notify('error', res.error || 'Failed to start.');
-    else notify('info', 'Starting ModBot…');
-    setBusy(false);
+    if (res.ok) { notify('success', 'Fleet starting…'); setPage('dashboard'); }
+    else notify('error', res.error || 'Could not start the run.');
+  });
+
+  const stop = () => run('Stop', async () => {
+    await window.modbot.stopAll();
+    notify('info', 'Stop requested.');
+  });
+
+  const restart = () => run('Restart', async () => {
+    await window.modbot.restart();
+    notify('info', 'Restarting fleet…');
+  });
+
+  const sendChat = () => {
+    if (!chat.trim()) return;
+    void run('Chat', async () => {
+      const res = await window.modbot.sendChat(chat);
+      if (res.ok) { setChat(''); notify('success', 'Message sent to all bots.'); }
+      else notify('error', res.error || 'Chat failed.');
+    });
   };
 
-  const stop = async () => { await window.modbot.stopAll(); notify('info', 'Stop requested.'); };
-  const restart = async () => { await window.modbot.restart(); notify('info', 'Restart requested.'); };
-
-  const sendChat = async () => {
-    const res = await window.modbot.sendChat(chat);
-    notify(res.ok ? 'info' : 'error', res.ok ? 'Chat sent to all bots.' : (res.error || 'Failed to send chat.'));
-    if (res.ok) setChat('');
-  };
-
-  const generateNames = async () => {
+  const generateNames = () => run('Names', async () => {
     if (!settings) return;
     const names = await window.modbot.generateNames(settings.random_name_length, settings.bot_count, [...settings.names, ...settings.common_names]);
     setSettings({ ...settings, names });
-    notify('info', `Generated ${names.length} names.`);
-  };
+    notify('success', `Generated ${names.length} fresh names.`);
+  });
 
-  const scanMods = async () => { setBusy(true); await window.modbot.scanMods(); setBusy(false); notify('info', 'Mod scan finished.'); };
-  const uploadMods = async () => {
+  const scanMods = () => run('Scan', async () => {
+    await window.modbot.scanMods();
+    notify('success', 'Mod folder scanned.');
+  });
+
+  const uploadMods = () => run('Upload', async () => {
     const paths = await window.modbot.pickModFiles();
     if (!paths.length) return;
-    setBusy(true);
     const r = await window.modbot.uploadMods(paths);
-    setBusy(false);
-    notify('info', `Processed ${r.count} file(s).`);
+    notify('success', `Processed ${r.count} file(s).`);
+  });
+
+  const validationErrors = useMemo(() => status ? [...status.startup_errors] : [], [status]);
+  const filteredLogs = useMemo(() => {
+    const q = logQuery.trim().toLowerCase();
+    return logs.filter((l) =>
+      (levelFilter === 'all' || l.level === levelFilter) &&
+      (sourceFilter === 'all' || l.source === sourceFilter) &&
+      (!q || l.text.toLowerCase().includes(q) || l.bot.toLowerCase().includes(q) || l.source.includes(q))
+    );
+  }, [logs, levelFilter, sourceFilter, logQuery]);
+  const levelCounts = useMemo(() => ({
+    all: logs.length,
+    info: logs.filter((l) => l.level === 'info').length,
+    warn: logs.filter((l) => l.level === 'warn').length,
+    error: logs.filter((l) => l.level === 'error').length,
+  }), [logs]);
+  const sources = useMemo(() => ['all', ...Array.from(new Set(logs.map((l) => l.source)))], [logs]);
+  const filteredMods = useMemo(() => {
+    const q = modQuery.trim().toLowerCase();
+    return mods.filter((m) => !q || [m.file, m.id, m.name, m.loader, m.version].some((v) => v.toLowerCase().includes(q)));
+  }, [mods, modQuery]);
+  const spark = useMemo(() => buildSparkline(logs), [logs, clock]);
+  const elapsed = parseDuration(status?.elapsed || '');
+  const remaining = parseDuration(status?.remaining || '');
+  const runProgress = elapsed + remaining > 0 ? elapsed / (elapsed + remaining) : 0;
+  const state = status?.state || 'idle';
+  const stateLabel = state.charAt(0).toUpperCase() + state.slice(1);
+  const activeBots = status?.rows.filter((r) => r.state === 'playing' || r.state === 'connected').length ?? 0;
+  const canStart = !!status && !status.run_active && validationErrors.length === 0 && !!status.behavior.ready && !busy;
+
+  const copyLogs = async () => {
+    try { await navigator.clipboard.writeText(filteredLogs.map((l) => `${l.time} [${l.source}/${l.bot}] ${l.text}`).join('\n')); notify('success', 'Logs copied.'); }
+    catch { notify('error', 'Clipboard unavailable.'); }
+  };
+  const exportLogs = () => {
+    const blob = new Blob([filteredLogs.map((l) => `${l.time} [${l.source}/${l.bot}] ${l.text}`).join('\n')], { type: 'text/plain' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = `modbot-logs-${Date.now()}.log`; a.click();
+    URL.revokeObjectURL(url);
   };
 
-  const validationErrors = useMemo(() => {
-    if (!status) return [];
-    return [...status.startup_errors];
-  }, [status]);
+  if (!boot || !settings || !status) {
+    return <div className="boot-screen"><div className="boot-logo"><Icon name="bots" size={34} /></div><h1>ModBot Manager</h1><p>Preparing your workspace…</p><div className="boot-bar"><span /></div></div>;
+  }
 
   return (
-    <div className="app">
-      <header className="topbar">
-        <div><h1>ModBot Manager</h1><p className="muted tiny">{status?.message || 'Starting…'}</p></div>
-        <div className="top-actions">
-          <span className="mono tiny muted">{boot?.config_path}</span>
-          <button onClick={save} disabled={!settings || busy}>Save settings</button>
-        </div>
-      </header>
-
-      {toast && <div className={`toast ${toast.kind}`}>{toast.text}</div>}
-
-      <div className="shell">
-        <nav className="sidebar">
-          {PAGES.map((p) => <button key={p.id} className={page === p.id ? 'active' : ''} onClick={() => setPage(p.id)}>{p.label}</button>)}
-          {validationErrors.length > 0 && <p className="warning tiny">Startup issues: {validationErrors.length}</p>}
-          {status?.behavior && !status.behavior.ready && <p className="warning tiny">{status.behavior.reason}</p>}
+    <div className={`app state-${state}`}>
+      <div className="ambient ambient-a" /><div className="ambient ambient-b" />
+      <aside className="sidebar">
+        <div className="brand"><div className="brand-mark"><Icon name="bolt" size={20} /></div><div><strong>ModBot</strong><span>MANAGER</span></div></div>
+        <div className="nav-label">Workspace</div>
+        <nav>
+          {NAV.map((item) => (
+            <button key={item.id} className={`nav-item ${page === item.id ? 'active' : ''}`} onClick={() => setPage(item.id)}>
+              <Icon name={item.icon} size={18} /><span>{item.label}</span>
+              {item.id === 'logs' && levelCounts.error > 0 && <em className="nav-badge">{levelCounts.error}</em>}
+              {item.id === 'bots' && activeBots > 0 && <em className="nav-badge soft">{activeBots}</em>}
+            </button>
+          ))}
         </nav>
+        <div className="sidebar-footer">
+          <div className={`health ${status.behavior.ready ? 'ok' : 'pending'}`}><span className="health-dot" /><div><strong>{status.behavior.ready ? 'System ready' : 'Checking ModBot'}</strong><small>{status.behavior.ready ? 'Offline tests passed' : 'Running offline tests'}</small></div></div>
+          <button className="ghost wide" onClick={save} disabled={busy}><Icon name="save" size={15} /> Save settings</button>
+        </div>
+      </aside>
 
-        <main className="pages">
-          {page === 'dashboard' && settings && status && (
-            <section className="page">
-              <PageHeader title="Dashboard" right={<StatusPill status={status} />} />
-              <div className="dashboard-grid">
-                <div className="card">
-                  <h3>Run controls</h3>
-                  <div className="button-row"><button className="primary" onClick={start} disabled={busy || status.run_active || validationErrors.length > 0 || !status.behavior.ready}>Start</button><button onClick={stop} disabled={!status.run_active}>Stop All</button><button onClick={restart} disabled={!status.run_active}>Restart</button></div>
-                  <p className="hint">{validationErrors.length ? validationErrors[0] : (status.behavior.ready ? 'Ready to run.' : status.behavior.reason)}</p>
-                </div>
-                <div className="card">
-                  <h3>Live monitor</h3>
-                  <table><thead><tr><th>Bot</th><th>State</th><th>Progress</th><th>Event</th><th>Error</th></tr></thead><tbody>
-                    {status.rows.map((r) => <tr key={r.name}><td>{r.name}</td><td><span className={`badge ${r.state}`}>{r.state}</span></td><td>{Math.round(r.progress * 100)}%</td><td>{r.last_event}</td><td className="error-text">{r.error}</td></tr>)}
-                  </tbody></table>
+      <div className="main">
+        <header className="topbar">
+          <div className="topbar-title">
+            <span className="eyebrow">{NAV.find((n) => n.id === page)?.label}</span>
+            <h1>{page === 'dashboard' ? 'Fleet overview' : NAV.find((n) => n.id === page)?.label}</h1>
+          </div>
+          <div className="topbar-right">
+            <div className={`state-chip ${state}`}><span className="pulse-dot" />{stateLabel}</div>
+            <div className="clock"><Icon name="clock" size={15} />{clock.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</div>
+            <button className="icon-btn" title="Save settings" onClick={save} disabled={busy}><Icon name="save" size={17} /></button>
+          </div>
+        </header>
+
+        <div className="toast-stack">
+          {toasts.map((t) => <div key={t.id} className={`toast ${t.kind}`}><Icon name={t.kind === 'error' ? 'warning' : t.kind === 'warn' ? 'info' : 'check'} size={16} /><span>{t.text}</span><button onClick={() => setToasts((p) => p.filter((x) => x.id !== t.id))}><Icon name="close" size={13} /></button></div>)}
+        </div>
+
+        <main className="content">
+          {page === 'dashboard' && (
+            <div className="page dashboard">
+              <div className="hero-row">
+                <section className="hero card">
+                  <div className="hero-copy">
+                    <span className="eyebrow accent">Live control</span>
+                    <h2>{status.run_active ? (state === 'stopping' ? 'Shutting down fleet' : 'Fleet is online') : state === 'error' ? 'Attention needed' : 'Ready when you are'}</h2>
+                    <p>{status.message || 'Configure your server, then launch the bots.'}</p>
+                    {validationErrors.length > 0 && <div className="inline-alert"><Icon name="warning" size={15} /> {validationErrors[0]}</div>}
+                    <div className="hero-actions">
+                      <button className="btn primary" onClick={start} disabled={!canStart}><Icon name="play" size={15} /> Start fleet</button>
+                      <button className="btn" onClick={stop} disabled={!status.run_active || busy}><Icon name="stop" size={14} /> Stop</button>
+                      <button className="btn" onClick={restart} disabled={!status.run_active || busy}><Icon name="restart" size={15} /> Restart</button>
+                    </div>
+                  </div>
+                  <div className="hero-visual">
+                    <div className="ring-wrap">
+                      <svg viewBox="0 0 120 120" className="ring">
+                        <circle cx="60" cy="60" r="50" className="ring-track" />
+                        <circle cx="60" cy="60" r="50" className="ring-fill" strokeDasharray={`${runProgress * 314} 314`} />
+                      </svg>
+                      <div className="ring-center"><strong>{status.remaining}</strong><span>remaining</span></div>
+                    </div>
+                    <span className="ring-caption">{status.elapsed} elapsed</span>
+                  </div>
+                </section>
+                <div className="stat-grid">
+                  <StatTile icon="bots" label="Bots active" value={`${activeBots}/${status.rows.length}`} tone="blue" sub={status.run_active ? 'in play' : 'standby'} />
+                  <StatTile icon="mods" label="Mods detected" value={String(status.mods_count)} tone="violet" sub="from last scan" />
+                  <StatTile icon="clock" label="Session" value={status.elapsed} tone="cyan" sub={status.run_active ? 'running' : 'not started'} />
+                  <StatTile icon="bolt" label="Behaviors" value={status.behavior.ready ? 'Ready' : 'Busy'} tone={status.behavior.ready ? 'green' : 'amber'} sub={status.behavior.ready ? 'tests passed' : 'checking'} />
                 </div>
               </div>
-            </section>
-          )}
 
-          {page === 'server' && settings && (
-            <section className="page">
-              <PageHeader title="Server" />
-              <div className="card narrow">
-                <Field label="Server host"><input value={settings.host} onChange={(e) => safeSet('host', e.target.value)} placeholder="example.com or [::1]:25565" /></Field>
-                <Field label="Port (blank = 25565)"><input type="number" value={settings.port ?? ''} onChange={(e) => safeSet('port', e.target.value === '' ? null : Number(e.target.value))} /></Field>
-                <Field label="Minecraft version"><input value={settings.version} onChange={(e) => safeSet('version', e.target.value)} /></Field>
-                <Field label="Server type"><select value={settings.server_type} onChange={(e) => safeSet('server_type', e.target.value as Settings['server_type'])}><option value="fabric">Fabric</option><option value="forge">Forge</option><option value="neoforge">NeoForge</option><option value="vanilla">Vanilla</option></select></Field>
-                <Field label="ModBot folder"><input value={settings.modbot_dir} onChange={(e) => safeSet('modbot_dir', e.target.value)} /></Field>
+              <div className="split">
+                <section className="card panel">
+                  <div className="panel-head"><div><span className="eyebrow">Monitor</span><h3>Bot fleet</h3></div><span className="muted small">{status.rows.length} configured</span></div>
+                  <div className="bot-grid">
+                    {status.rows.map((r) => <BotCard key={r.name} row={r} />)}
+                  </div>
+                </section>
+                <section className="card panel">
+                  <div className="panel-head"><div><span className="eyebrow">Telemetry</span><h3>Activity</h3></div><span className="muted small">last 60s</span></div>
+                  <Sparkline values={spark} />
+                  <div className="panel-head sub"><h4>Recent events</h4><button className="link-btn" onClick={() => setPage('logs')}>Open logs <Icon name="chevron" size={13} /></button></div>
+                  <div className="event-feed">
+                    {logs.slice(-5).reverse().map((l) => <div key={l.id} className={`event ${l.level}`}><span className="event-dot" /><div><strong>{l.bot}</strong><p>{l.text}</p></div><time>{l.time}</time></div>)}
+                    {logs.length === 0 && <p className="muted small">No events yet.</p>}
+                  </div>
+                </section>
               </div>
-            </section>
+            </div>
           )}
 
-          {page === 'bots' && settings && (
-            <section className="page">
-              <PageHeader title="Bots" />
-              <div className="card">
-                <div className="grid2">
-                  <Field label="Bots"><input type="number" min={1} value={settings.bot_count} onChange={(e) => { const c = Number(e.target.value); setSettings({ ...settings, bot_count: c, max_bots: Math.max(settings.max_bots, c) }); }} /></Field>
-                  <Field label="Max bots"><input type="number" min={1} value={settings.max_bots} onChange={(e) => safeSet('max_bots', Number(e.target.value))} /></Field>
-                  <Field label="Run seconds"><input type="number" min={1} value={settings.run_seconds} onChange={(e) => safeSet('run_seconds', Number(e.target.value))} /></Field>
-                  <Field label="Stagger (ms)"><input type="number" min={0} step={100} value={settings.stagger_ms} onChange={(e) => safeSet('stagger_ms', Number(e.target.value))} /></Field>
+          {page === 'server' && (
+            <div className="page narrow-page">
+              <PageIntro eyebrow="Connection" title="Server" description="Where and how your bots connect." icon="server" />
+              <section className="card form-card">
+                <div className="form-grid">
+                  <TextField label="Server host" value={settings.host} onChange={(v) => safeSet('host', v)} placeholder="play.example.com or [::1]:25565" hint="Only use servers you own or have permission to test." />
+                  <NumberField label="Port" value={settings.port} onChange={(v) => safeSet('port', v)} min={1} max={65535} placeholder="25565 (default)" />
+                  <TextField label="Minecraft version" value={settings.version} onChange={(v) => safeSet('version', v)} placeholder="26.1.2" />
+                  <div className="field"><span>Loader</span><Segmented value={settings.server_type} options={[['fabric', 'Fabric'], ['forge', 'Forge'], ['neoforge', 'NeoForge'], ['vanilla', 'Vanilla']]} onChange={(v) => safeSet('server_type', v as Settings['server_type'])} /></div>
+                  <TextField label="ModBot folder" value={settings.modbot_dir} onChange={(v) => safeSet('modbot_dir', v)} mono />
+                  <TextField label="Mods folder" value={settings.mods_dir} onChange={(v) => safeSet('mods_dir', v)} mono hint="Read metadata only — jars are never loaded by bots." />
                 </div>
-                <button onClick={() => {
-                  const count = Math.max(1, Math.floor(settings.bot_count));
-                  const next = [...settings.names];
-                  while (next.length < count) next.push(`Bot${next.length + 1}`);
-                  setSettings({ ...settings, names: next.slice(0, count) });
-                }}>Resize name list</button>
-                <button onClick={generateNames}>Generate random names</button>
-                <p className="muted tiny">{status?.name_preview}</p>
-                <h3>Names</h3>
-                <div className="names-grid">
-                  {settings.names.map((n, i) => <input key={i} value={n} onChange={(e) => { const next = [...settings.names]; next[i] = e.target.value; setSettings({ ...settings, names: next }); }} />)}
-                </div>
-              </div>
-            </section>
+                <ValidationBanner errors={[...validationErrors, ...(status.error ? [status.error] : [])]} ready={status.behavior.ready} behaviorReason={status.behavior.reason} />
+              </section>
+            </div>
           )}
 
-          {page === 'accounts' && settings && (
-            <section className="page">
-              <PageHeader title="Accounts" />
-              <div className="card narrow">
-                <label className="check"><input type="checkbox" checked={settings.auth_enabled} onChange={(e) => safeSet('auth_enabled', e.target.checked)} /><span>Require login/register</span></label>
-                {settings.auth_enabled && <div className="grid2">
-                  <Field label="Register password"><input type="password" value={registerPw} onChange={(e) => setRegisterPw(e.target.value)} /></Field>
-                  <Field label="Login password"><input type="password" value={loginPw} onChange={(e) => setLoginPw(e.target.value)} /></Field>
+          {page === 'bots' && (
+            <div className="page narrow-page">
+              <PageIntro eyebrow="Fleet" title="Bots" description="Name, size, and pace your test fleet." icon="bots" />
+              <section className="card form-card">
+                <div className="form-grid">
+                  <NumberField label="Bots in run" value={settings.bot_count} onChange={(v) => setSettings({ ...settings, bot_count: v, max_bots: Math.max(settings.max_bots, v), names: resizeNames(settings.names, v, settings.random_name_length) })} min={1} max={200} />
+                  <NumberField label="Max bots" value={settings.max_bots} onChange={(v) => safeSet('max_bots', v)} min={1} max={200} />
+                  <NumberField label="Run duration (seconds)" value={settings.run_seconds} onChange={(v) => safeSet('run_seconds', v)} min={1} max={86400} />
+                  <NumberField label="Stagger (ms)" value={settings.stagger_ms} onChange={(v) => safeSet('stagger_ms', v)} min={0} step={100} max={60000} hint="Delay between each bot joining." />
+                </div>
+                <div className="divider" />
+                <div className="row-between"><div><span className="eyebrow">Identities</span><h3>Bot names</h3></div><div className="button-row"><button className="btn" onClick={generateNames} disabled={busy}><Icon name="dice" size={15} /> Generate</button><button className="btn ghost" onClick={() => { void navigator.clipboard?.writeText(settings.names.join('\n')); notify('success', 'Names copied.'); }}><Icon name="copy" size={14} /> Copy</button></div></div>
+                <div className="name-cloud">
+                  {settings.names.map((name, i) => <div className="name-chip" key={`${name}-${i}`}><span className="avatar">{name.slice(0, 2).toUpperCase()}</span><input value={name} onChange={(e) => { const next = [...settings.names]; next[i] = e.target.value; setSettings({ ...settings, names: next }); }} /><button title="Remove" onClick={() => { if (settings.names.length > 1) setSettings({ ...settings, names: settings.names.filter((_, idx) => idx !== i), bot_count: Math.max(1, settings.names.length - 1) }); }}><Icon name="close" size={12} /></button></div>)}
+                </div>
+              </section>
+            </div>
+          )}
+
+          {page === 'accounts' && (
+            <div className="page narrow-page">
+              <PageIntro eyebrow="Security" title="Accounts" description="Authentication is handled in memory, never stored." icon="shield" />
+              <section className="card form-card">
+                <ToggleCard title="Require login / register" description="Send /register and /login when the server asks." checked={settings.auth_enabled} onChange={(v) => safeSet('auth_enabled', v)} icon="shield" />
+                {settings.auth_enabled && <div className="form-grid fade-in">
+                  <PasswordField label="Register password" value={registerPw} onChange={setRegisterPw} show={showPw} />
+                  <PasswordField label="Login password" value={loginPw} onChange={setLoginPw} show={showPw} />
                 </div>}
-                <p className="muted tiny">Passwords are held in memory only and never saved to config.</p>
-              </div>
-            </section>
+                <div className="security-note"><Icon name="check" size={16} /><div><strong>Private by design</strong><p>Passwords stay in this process, are masked in logs, and are never written to your config file.</p></div><button className="btn ghost small" onClick={() => setShowPw((v) => !v)}><Icon name={showPw ? 'eyeOff' : 'eye'} size={14} /> {showPw ? 'Hide' : 'Reveal'}</button></div>
+              </section>
+            </div>
           )}
 
           {page === 'chat' && (
-            <section className="page">
-              <PageHeader title="Chat" />
-              <div className="card narrow">
-                <Field label="Message to all bots"><textarea value={chat} maxLength={256} onChange={(e) => setChat(e.target.value)} rows={5} /></Field>
-                <p className="muted tiny">{[...chat].length}/256 chars</p>
-                <button className="primary" onClick={sendChat} disabled={!status?.run_active || chat.length === 0}>Send</button>
-              </div>
-            </section>
+            <div className="page narrow-page">
+              <PageIntro eyebrow="Communication" title="Chat" description="Send a message to every connected bot." icon="chat" />
+              <section className="card form-card">
+                <div className="composer">
+                  <textarea value={chat} maxLength={256} onChange={(e) => setChat(e.target.value)} onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') sendChat(); }} placeholder="Type a message…  Ctrl+Enter to send" rows={4} />
+                  <div className="composer-foot"><span className={`char-count ${[...chat].length > 220 ? 'hot' : ''}`}>{[...chat].length}/256</span><button className="btn primary" onClick={sendChat} disabled={!status.run_active || !chat.trim() || busy}><Icon name="send" size={15} /> Send to all</button></div>
+                </div>
+                <div className="quick-phrases"><span className="muted small">Quick phrases</span>{['Hello!', 'Testing connection', 'GG'].map((p) => <button key={p} className="chip-btn" onClick={() => setChat(p)}>{p}</button>)}</div>
+                {!status.run_active && <div className="inline-alert"><Icon name="info" size={15} /> Start a run before sending chat messages.</div>}
+              </section>
+              <section className="card panel"><div className="panel-head"><div><span className="eyebrow">Transcript</span><h3>Recent chat</h3></div></div><div className="chat-feed">{logs.filter((l) => /chat/i.test(l.text)).slice(-12).reverse().map((l) => <div key={l.id} className="chat-line"><span className="log-bot">[{l.bot}]</span><span>{l.text.replace(/^.*chat\s*(?:\[.*?\]\s*)?:?\s*/i, '')}</span><time>{l.time}</time></div>)}{!logs.some((l) => /chat/i.test(l.text)) && <p className="muted small">No chat traffic yet.</p>}</div></section>
+            </div>
           )}
 
-          {page === 'behaviors' && settings && (
-            <section className="page">
-              <PageHeader title="Behaviors" />
-              <div className="card narrow">
-                <p className="muted tiny">{status?.behavior.reason}</p>
-                <label className="check"><input type="checkbox" disabled={!status?.behavior.ready} checked={settings.jump_enabled} onChange={(e) => safeSet('jump_enabled', e.target.checked)} /><span>Jump</span></label>
-                <Field label="Jump interval (s)"><input type="number" min={1} value={settings.jump_interval_s} onChange={(e) => safeSet('jump_interval_s', Number(e.target.value))} /></Field>
-                <label className="check"><input type="checkbox" disabled={!status?.behavior.ready} checked={settings.roam_enabled} onChange={(e) => safeSet('roam_enabled', e.target.checked)} /><span>Roam</span></label>
-                <Field label="Roam radius"><input type="number" min={0} max={100} value={settings.roam_radius} onChange={(e) => safeSet('roam_radius', Number(e.target.value))} /></Field>
-                <label className="check"><input type="checkbox" disabled={!status?.behavior.ready} checked={settings.greet_enabled} onChange={(e) => safeSet('greet_enabled', e.target.checked)} /><span>Greet</span></label>
-                <Field label="Greeting"><input value={settings.greeting} onChange={(e) => safeSet('greeting', e.target.value)} /></Field>
+          {page === 'behaviors' && (
+            <div className="page narrow-page">
+              <PageIntro eyebrow="Automation" title="Behaviors" description="Own-position and own-chat actions only. No combat or targeting." icon="spark" />
+              <div className={`readiness ${status.behavior.ready ? 'ok' : 'pending'}`}><Icon name={status.behavior.ready ? 'check' : 'clock'} size={17} /><span>{status.behavior.reason}</span></div>
+              <div className="behavior-grid">
+                <BehaviorCard icon="bolt" title="Jump" description="Periodic jumps at your bot's own position." checked={settings.jump_enabled} disabled={!status.behavior.ready} onChange={(v) => safeSet('jump_enabled', v)}><NumberField label="Interval (seconds)" value={settings.jump_interval_s} onChange={(v) => safeSet('jump_interval_s', v)} min={1} max={3600} /></BehaviorCard>
+                <BehaviorCard icon="grid" title="Roam" description="Bounded movement around spawn." checked={settings.roam_enabled} disabled={!status.behavior.ready} onChange={(v) => safeSet('roam_enabled', v)}><NumberField label="Radius (blocks)" value={settings.roam_radius} onChange={(v) => safeSet('roam_radius', v)} min={0} max={100} /></BehaviorCard>
+                <BehaviorCard icon="chat" title="Greet" description="Say hello when your bot logs in." checked={settings.greet_enabled} disabled={!status.behavior.ready} onChange={(v) => safeSet('greet_enabled', v)}><TextField label="Greeting" value={settings.greeting} onChange={(v) => safeSet('greeting', v)} placeholder="Hello from ModBot!" /></BehaviorCard>
               </div>
-            </section>
+            </div>
           )}
 
           {page === 'mods' && (
-            <section className="page">
-              <PageHeader title="Mods" right={<div className="button-row"><button onClick={scanMods} disabled={busy}>Scan mods</button><button onClick={uploadMods} disabled={busy}>Upload jars</button></div>} />
-              <div className="card">
-                {mods.length === 0 ? <p className="muted">No mod report yet. Run a scan.</p> : <table><thead><tr><th>File</th><th>Loader</th><th>ID</th><th>Version</th></tr></thead><tbody>{mods.map((m, i) => <tr key={i}><td>{m.file}</td><td>{m.loader}</td><td>{m.id}</td><td>{m.version}</td></tr>)}</tbody></table>}
-              </div>
-            </section>
+            <div className="page">
+              <PageIntro eyebrow="Handshake" title="Mods" description="Metadata is read from jars; bots never load the mods themselves." icon="mods" action={<div className="button-row"><button className="btn" onClick={scanMods} disabled={busy || status.scan_in_flight}><Icon name="refresh" size={15} /> Scan folder</button><button className="btn primary" onClick={uploadMods} disabled={busy || status.upload_in_flight}><Icon name="upload" size={15} /> Upload jars</button></div>} />
+              <section className="card panel">
+                <div className="table-toolbar"><div className="search"><Icon name="search" size={15} /><input value={modQuery} onChange={(e) => setModQuery(e.target.value)} placeholder="Search mods…" /></div><span className="muted small">{filteredMods.length} shown / {mods.length} total</span></div>
+                <div className="table-wrap"><table><thead><tr><th>File</th><th>Mod</th><th>ID</th><th>Loader</th><th>Version</th></tr></thead><tbody>{filteredMods.map((m, i) => <tr key={`${m.file}-${i}`}><td className="mono">{m.file}</td><td>{m.name || '—'}</td><td className="mono">{m.id || '—'}</td><td><span className={`tag ${m.loader}`}>{m.loader || 'unknown'}</span></td><td>{m.version || '—'}</td></tr>)}</tbody></table>{filteredMods.length === 0 && <div className="empty-state"><Icon name="mods" size={30} /><strong>No mod report yet</strong><span>Scan your mods folder to build handshake metadata.</span></div>}</div>
+              </section>
+            </div>
           )}
 
           {page === 'logs' && (
-            <section className="page">
-              <PageHeader title="Logs" right={<button onClick={() => setLogs([])}>Clear</button>} />
-              <div className="card logs-card">
-                {logs.length === 0 ? <p className="muted">No logs yet.</p> : logs.map((l) => <div key={l.id} className={`log-line ${l.level}`}><span className="log-time">{l.time}</span><span className="log-bot">[{l.bot}]</span><span>{l.text}</span></div>)}
-              </div>
-            </section>
+            <div className="page logs-page">
+              <PageIntro eyebrow="Diagnostics" title="Logs" description="Live output from the manager and ModBot." icon="logs" action={<div className="button-row"><button className="btn ghost" onClick={copyLogs}><Icon name="copy" size={14} /> Copy</button><button className="btn ghost" onClick={exportLogs}><Icon name="download" size={14} /> Export</button><button className="btn ghost" onClick={() => setLogs([])}><Icon name="trash" size={14} /> Clear</button></div>} />
+              <section className="card log-card">
+                <div className="log-toolbar">
+                  <div className="search"><Icon name="search" size={15} /><input value={logQuery} onChange={(e) => setLogQuery(e.target.value)} placeholder="Filter messages…" /></div>
+                  <div className="level-filters">{(['all', 'info', 'warn', 'error'] as const).map((l) => <button key={l} className={levelFilter === l ? 'active' : ''} onClick={() => setLevelFilter(l)}>{l}<em>{levelCounts[l]}</em></button>)}</div>
+                  <select className="source-select" value={sourceFilter} onChange={(e) => setSourceFilter(e.target.value)}>{sources.map((s) => <option key={s} value={s}>{s === 'all' ? 'All sources' : s}</option>)}</select>
+                  <button className={`toggle-mini ${autoScroll ? 'on' : ''}`} onClick={() => setAutoScroll((v) => !v)}><span /> Auto-scroll</button>
+                </div>
+                <div className="log-list" ref={logRef}>
+                  {filteredLogs.slice(-800).map((l) => <div key={l.id} className={`log-row ${l.level}`}><time>{l.time}</time><span className={`log-level ${l.level}`}>{l.level}</span><span className="log-source">{l.source}</span><span className="log-bot">[{l.bot}]</span><span className="log-text">{l.text}</span></div>)}
+                  {filteredLogs.length === 0 && <div className="empty-state"><Icon name="logs" size={30} /><strong>Nothing to show</strong><span>Adjust filters or start a run to generate logs.</span></div>}
+                </div>
+                <div className="log-footer"><span>{filteredLogs.length} of {logs.length} entries</span><span className="mono">{boot.config_path}</span></div>
+              </section>
+            </div>
           )}
         </main>
       </div>
@@ -251,8 +446,71 @@ function App() {
   );
 }
 
-function StatusPill({ status }: { status: StatusSnapshot }) {
-  return <div className={`status-pill ${status.state}`}><span className="dot" /><span>{status.status} • {status.elapsed} elapsed</span></div>;
+function resizeNames(names: string[], count: number, length: number): string[] {
+  const chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+  const out = names.slice(0, count);
+  const used = new Set(out.map((n) => n.toLowerCase()));
+  while (out.length < count) {
+    let n = '';
+    for (let i = 0; i < Math.min(16, Math.max(3, length)); i += 1) n += chars[Math.floor(Math.random() * chars.length)];
+    if (!used.has(n.toLowerCase())) { used.add(n.toLowerCase()); out.push(n); }
+  }
+  return out;
 }
 
-export default App;
+function PageIntro({ eyebrow, title, description, icon, action }: { eyebrow: string; title: string; description: string; icon: IconName; action?: React.ReactNode }) {
+  return <div className="page-intro"><div className="intro-icon"><Icon name={icon} size={22} /></div><div className="intro-copy"><span className="eyebrow accent">{eyebrow}</span><h2>{title}</h2><p>{description}</p></div>{action && <div className="intro-action">{action}</div>}</div>;
+}
+
+function PageHeader({ title, right }: { title: string; right?: React.ReactNode }) {
+  return <div className="page-head"><h2>{title}</h2>{right}</div>;
+}
+
+function StatTile({ icon, label, value, sub, tone }: { icon: IconName; label: string; value: string; sub: string; tone: string }) {
+  return <div className={`stat-tile ${tone}`}><div className="stat-icon"><Icon name={icon} size={18} /></div><span className="stat-label">{label}</span><strong>{value}</strong><small>{sub}</small></div>;
+}
+
+function BotCard({ row }: { row: StatusSnapshot['rows'][number] }) {
+  const pct = Math.round(row.progress * 100);
+  return <div className={`bot-card ${row.state}`}><div className="bot-top"><span className="bot-avatar">{row.name.slice(0, 2).toUpperCase()}</span><div className="bot-name"><strong>{row.name}</strong><small>{row.last_event}</small></div><span className={`bot-state ${row.state}`}>{row.state}</span></div><div className="progress"><span style={{ width: `${pct}%` }} /></div><div className="bot-foot"><span>{pct}%</span><time>{row.time}</time></div>{row.error && <p className="bot-error" title={row.error}>{row.error}</p>}</div>;
+}
+
+function Sparkline({ values }: { values: number[] }) {
+  const points = values.map((v, i) => `${(i / Math.max(1, values.length - 1)) * 100},${28 - v * 24}`).join(' ');
+  return <div className="sparkline"><svg viewBox="0 0 100 30" preserveAspectRatio="none"><defs><linearGradient id="sparkFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#6aa6ff" stopOpacity=".45" /><stop offset="100%" stopColor="#6aa6ff" stopOpacity="0" /></linearGradient></defs><polygon points={`0,30 ${points} 100,30`} fill="url(#sparkFill)" /><polyline points={points} fill="none" stroke="#7db3ff" strokeWidth="1.4" vectorEffect="non-scaling-stroke" /></svg><div className="spark-axis"><span>-60s</span><span>now</span></div></div>;
+}
+
+function Field({ label, hint, mono, children }: { label: string; hint?: string; mono?: boolean; children: React.ReactNode }) {
+  return <label className={`field ${mono ? 'mono-field' : ''}`}><span>{label}</span>{children}{hint && <small>{hint}</small>}</label>;
+}
+
+function TextField({ label, value, onChange, placeholder, hint, mono }: { label: string; value: string; onChange: (v: string) => void; placeholder?: string; hint?: string; mono?: boolean }) {
+  return <Field label={label} hint={hint} mono={mono}><input value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} /></Field>;
+}
+
+function NumberField({ label, value, onChange, min, max, step, hint, placeholder }: { label: string; value: number | null; onChange: (v: number) => void; min?: number; max?: number; step?: number; hint?: string; placeholder?: string }) {
+  return <Field label={label} hint={hint}><input type="number" value={value ?? ''} min={min} max={max} step={step} placeholder={placeholder} onChange={(e) => { const n = Number(e.target.value); if (!Number.isNaN(n)) onChange(n); }} /></Field>;
+}
+
+function PasswordField({ label, value, onChange, show }: { label: string; value: string; onChange: (v: string) => void; show: boolean }) {
+  return <Field label={label} hint="Memory only"><input type={show ? 'text' : 'password'} value={value} onChange={(e) => onChange(e.target.value)} autoComplete="off" /></Field>;
+}
+
+function Segmented<T extends string>({ value, options, onChange }: { value: T; options: [T, string][]; onChange: (v: T) => void }) {
+  return <div className="segmented">{options.map(([key, label]) => <button key={key} className={value === key ? 'active' : ''} onClick={() => onChange(key)} type="button">{label}</button>)}</div>;
+}
+
+function ToggleCard({ title, description, checked, onChange, icon, children }: { title: string; description: string; checked: boolean; onChange: (v: boolean) => void; icon: IconName; children?: React.ReactNode }) {
+  return <div className="toggle-card"><div className="toggle-head"><div className="toggle-icon"><Icon name={icon} size={18} /></div><div><strong>{title}</strong><p>{description}</p></div><button role="switch" aria-checked={checked} className={`switch ${checked ? 'on' : ''}`} onClick={() => onChange(!checked)}><span /></button></div>{checked && children && <div className="toggle-body fade-in">{children}</div>}</div>;
+}
+
+function BehaviorCard({ icon, title, description, checked, disabled, onChange, children }: { icon: IconName; title: string; description: string; checked: boolean; disabled?: boolean; onChange: (v: boolean) => void; children: React.ReactNode }) {
+  return <div className={`behavior-card ${checked ? 'enabled' : ''}`}><div className="behavior-head"><div className="behavior-icon"><Icon name={icon} size={19} /></div><div><strong>{title}</strong><p>{description}</p></div><button role="switch" aria-checked={checked} disabled={disabled} className={`switch ${checked ? 'on' : ''}`} onClick={() => onChange(!checked)}><span /></button></div>{checked && <div className="behavior-body fade-in">{children}</div>}</div>;
+}
+
+function ValidationBanner({ errors, ready, behaviorReason }: { errors: string[]; ready: boolean; behaviorReason: string }) {
+  const issues = [...errors];
+  if (!ready) issues.push(behaviorReason);
+  if (issues.length === 0) return <div className="ok-banner"><Icon name="check" size={16} /> Everything looks good. You can start the fleet.</div>;
+  return <div className="warn-banner"><Icon name="warning" size={16} /><div><strong>{issues.length} item(s) to fix before starting</strong><ul>{issues.map((e, i) => <li key={i}>{e}</li>)}</ul></div></div>;
+}

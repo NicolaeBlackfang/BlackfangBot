@@ -6,7 +6,7 @@ import { app } from 'electron';
 import type { Settings, ValidationResult } from '../shared/types';
 
 export const DEFAULT_VERSION = '26.1.2';
-export const DEFAULT_MODS_DIR = '/home/.minecraft/mods';
+export const DEFAULT_MODS_DIR = path.join(os.homedir(), '.minecraft', 'mods');
 export const DEFAULT_MAX_BOTS = 20;
 
 export function defaultSettings(): Settings {
@@ -193,9 +193,9 @@ export function validateHost(value: string): string[] {
 
 export function startupChecks(settings: Settings): string[] {
   const errors: string[] = [];
-  const which = (cmd: string) => spawnSync('which', [cmd], { encoding: 'utf8' });
-  if (which('node').status !== 0) errors.push('`node` not found. Install Node.js 22+ (Arch: `sudo pacman -S --needed nodejs npm`).');
-  if (which('npm').status !== 0) errors.push('`npm` not found. Install npm (Arch: `sudo pacman -S --needed nodejs npm`).');
+  const available = (cmd: string) => spawnSync(cmd, ['--version'], { encoding: 'utf8', timeout: 5000 }).status === 0;
+  if (!available('node')) errors.push('`node` not found. Install Node.js 22+ (Arch: `sudo pacman -S --needed nodejs npm`).');
+  if (!available('npm')) errors.push('`npm` not found. Install npm (Arch: `sudo pacman -S --needed nodejs npm`).');
   const dir = settings.modbot_dir;
   if (!dir || !fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) {
     errors.push(`ModBot folder not found: ${dir || '(empty)'}. Set the ModBot folder or MODBOT_DIR.`);

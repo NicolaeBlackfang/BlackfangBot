@@ -62,11 +62,25 @@ fleet.on('botError', ({ username, error }) => {
 })
 fleet.on('botKicked', ({ username, reason }) => log(`[${username}] kicked:`, reason))
 
-startControl({
+const stopControl = startControl({
   getBots: () => fleet.bots,
   names: fleet.entries.map((entry) => (typeof entry === 'string' ? entry : entry.username)),
   input: process.stdin,
   output: process.stdout
 })
 
-process.on('SIGINT', () => fleet.quitAll('bye'))
+function shutdown () {
+  fleet.quitAll('bye')
+  // The JSON-lines control listener on stdin keeps Node's event loop alive
+  // even after every bot quits. Detach it so SIGINT exits cleanly without a
+  // SIGKILL from the manager.
+  stopControl()
+  process.stdin.destroy()
+  // Node keeps the piped stdout/stderr handles referenced while the manager
+  // holds the pipes open. Exit shortly after the bot disconnect lines flush so
+  // the manager never has to fall back to SIGKILL.
+  setTimeout(() => process.exit(0), 400).unref()
+}
+
+process.on('SIGINT', shutdown)
+process.on('SIGTERM', shutdown)

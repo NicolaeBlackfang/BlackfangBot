@@ -19,23 +19,62 @@ function nowClock(): string {
 function maskLine(line: string, secret?: string): string {
   let out = line;
   if (secret) out = out.split(secret).join('***');
-  // mask BOT_PASSWORD=... env echoes if any
   out = out.replace(/BOT_PASSWORD=([^\s,]+)/g, 'BOT_PASSWORD=***');
   return out;
 }
 
+// Remove terminal colour codes and Minecraft § formatting so the log panel
+// stays readable. This never changes the meaning of a message.
+function cleanLine(line: string): string {
+  return line
+    .replace(/\u001b\[[0-9;]*m/g, '')
+    .replace(/§[0-9a-fk-or]/gi, '')
+    .trimEnd();
+}
+
+// npm prints these banners on every `npm run`; they are not useful in a live
+// bot log and were the main source of noise in the manager panel.
+const NOISE_PATTERNS = [
+  /^npm notice$/i,
+  /^npm notice /i,
+  /^> modbot@/i,
+  /^npm warn using --force/i,
+];
+
+function isNoise(line: string): boolean {
+  return NOISE_PATTERNS.some((re) => re.test(line));
+}
+
 function inferLevel(text: string): 'info' | 'warn' | 'error' {
   const t = text.toLowerCase();
-  if (t.includes('error') || t.includes('failed') || t.includes('kicked') || t.includes('exception')) return 'error';
-  if (t.includes('warn')) return 'warn';
+  // Benign mentions of "error" (counts, docs, npm metadata) must not be
+  // painted red. Only real failure language escalates.
+  if (/\b(errors?|failed|failure|exception|crash(ed)?)\b/.test(t) && !/\b(0 errors?|no errors?|errors?: 0)\b/.test(t)) return 'error';
+  if (/\bkicked\b/.test(t)) return 'error';
+  if (/\bwarn(ing)?\b|deprecated|incomplete|not found|skipped/i.test(t)) return 'warn';
+  if (/signal=sigkill|force stopping/i.test(t)) return 'warn';
   return 'info';
 }
 
 function botFromLine(text: string, names: string[]): string {
+  const joined = text.match(/bot joined:\s*([A-Za-z0-9_]+)/i);
+  if (joined) return joined[1];
   for (const n of names) {
     if (text.includes(`[${n}]`) || text.includes(` ${n} `) || text.startsWith(`${n} `)) return n;
   }
   return 'system';
+}
+
+// ModBot and its fleet wrapper often print the same event twice, once with a
+// [fleet] prefix. Compare the meaningful part so the log panel shows it once.
+function eventKey(bot: string, text: string): string {
+  let value = text.trim().replace(/^\[fleet\]\s*/i, '');
+  const botPrefix = `[${bot}] `.toLowerCase();
+  const barePrefix = `${bot} `.toLowerCase();
+  const lower = value.toLowerCase();
+  if (lower.startsWith(botPrefix)) value = value.slice(botPrefix.length);
+  else if (lower.startsWith(barePrefix)) value = value.slice(barePrefix.length);
+  return `${bot.toLowerCase()}|${value.toLowerCase().replace(/\s+/g, ' ')}`;
 }
 
 export class Manager {
@@ -46,6 +85,11 @@ export class Manager {
   private logId = 1;
   private running: { proc: ChildProcessWithoutNullStreams; label: string; startedAt: number; endsAt: number; stopRequestedAt?: number; forceSent?: boolean } | null = null;
   private secret: string | null = null;
+  // Kept in memory only so Restart can reuse the password without ever
+  // writing it to disk. Cleared on a normal stop or when the app exits.
+  private lastRequest: StartRunRequest | null = null;
+  private lastSystemLog = '';
+  private lastEvents = new Map<string, number>();
   private starting = false;
   private restartPending = false;
   private scanInFlight = false;
@@ -77,9 +121,21 @@ export class Manager {
   }
 
   pushLog(source: string, text: string, forcedBot?: string) {
-    const masked = maskLine(text, this.secret ?? undefined);
+    const cleaned = cleanLine(text);
+    if (!cleaned || isNoise(cleaned)) return;
+    const masked = maskLine(cleaned, this.secret ?? undefined);
     const bot = forcedBot ?? botFromLine(masked, this.settings.names);
-    const entry: LogEntry = { id: this.logId++, time: nowClock(), level: inferLevel(masked), bot, source, text: masked };
+    const level = inferLevel(masked);
+    // Collapse repeated lines (e.g. two timers firing, or a bot event echoed
+    // by the fleet wrapper) without hiding later occurrences of the event.
+    const key = eventKey(bot, masked);
+    const lastAt = this.lastEvents.get(key) ?? 0;
+    if (Date.now() - lastAt < 2000) return;
+    if (this.lastEvents.size > 1000) this.lastEvents.clear();
+    this.lastEvents.set(key, Date.now());
+    if (source === 'system' && masked === this.lastSystemLog) return;
+    if (source === 'system') this.lastSystemLog = masked;
+    const entry: LogEntry = { id: this.logId++, time: nowClock(), level, bot, source, text: masked };
     this.logs.push(entry);
     if (this.logs.length > MAX_LOGS) this.logs.splice(0, this.logs.length - MAX_LOGS);
     this.emit('bot-log', entry);
@@ -99,6 +155,9 @@ export class Manager {
       this.pushStatusToast(`Chat ${chatResult.status} for ${chatResult.bot}`);
       return;
     }
+    // Chat traffic is display-only; it must not rewrite bot state. Translation
+    // keys such as multiplayer.player.joined are not lifecycle events.
+    if (/chat\s*\[|chat\s*:/i.test(line)) return;
 
     if (l.includes('starting')) { if (row) set(row, 'connecting', 0.15, 'starting'); this.starting = false; }
     if (l.includes('login') || l.includes('logged in')) { if (row) set(row, 'playing', 1, 'in play'); }
@@ -209,6 +268,19 @@ export class Manager {
 
   async startRun(request: StartRunRequest): Promise<{ ok: boolean; error?: string }> {
     if (this.running) return { ok: false, error: 'A run is already active.' };
+    const check = this.checkRequest(request);
+    if (!check.ok) return check;
+    // Password stays in memory only — never in saveSettings(). It is kept
+    // solely so Restart can relaunch the same run.
+    this.lastRequest = {
+      settings: { ...request.settings, names: [...request.settings.names] },
+      register_password: request.register_password,
+      login_password: request.login_password,
+    };
+    return this.launch(request);
+  }
+
+  private checkRequest(request: StartRunRequest): { ok: boolean; error?: string } {
     normalizeLimits(request.settings);
     const v = fullValidation(request.settings);
     if (!v.valid) return { ok: false, error: `Cannot start: ${[...v.errors, ...v.startup_errors].join(' ')}` };
@@ -217,24 +289,39 @@ export class Manager {
       if (request.register_password !== request.login_password) return { ok: false, error: 'Register and login passwords differ; set them to the same value.' };
     }
     if (!this.behaviorReady) return { ok: false, error: `ModBot behavior tests are not ready: ${this.behaviorReason}` };
+    return { ok: true };
+  }
 
+  private launch(request: StartRunRequest): { ok: boolean; error?: string } {
+    if (this.running) return { ok: false, error: 'A run is already active.' };
     this.settings = request.settings;
     saveSettings(this.settings);
     const modbotDir = this.settings.modbot_dir;
 
-    // write bots.json
     const botsJson = path.join(modbotDir, 'bots.json');
-    const botEntries = this.settings.names.map((name) => ({ username: name, version: this.settings.version }));
-    fs.writeFileSync(botsJson, JSON.stringify(botEntries, null, 2));
+    fs.writeFileSync(botsJson, JSON.stringify(
+      this.settings.names.map((name) => ({ username: name, version: this.settings.version })),
+      null,
+      2,
+    ));
 
-    // mods info file
+    // Reuse a real scan report when available. Writing an empty `mods` array
+    // here used to make every modded-server handshake start with no mod data.
     const modsInfoFile = path.join(path.dirname(configPath()), 'mods-info.generated.json');
-    const modsInfo = { loader: this.settings.server_type === 'vanilla' ? null : this.settings.server_type, mods: [] as any[] };
+    const scanReport = path.join(modbotDir, 'mods-info', 'mods.json');
+    const loader = this.settings.server_type === 'vanilla' ? null : this.settings.server_type;
+    let generated: Record<string, unknown> = { loader, mods: [] };
+    try {
+      const parsed = JSON.parse(fs.readFileSync(scanReport, 'utf8')) as Record<string, unknown>;
+      if (parsed && Array.isArray(parsed.mods)) {
+        generated = { ...parsed, loader: !parsed.loader || parsed.loader === 'NOT_FOUND' ? loader : parsed.loader };
+      }
+    } catch { /* no scan report yet — fall back to loader-only metadata */ }
     fs.mkdirSync(path.dirname(modsInfoFile), { recursive: true });
-    fs.writeFileSync(modsInfoFile, JSON.stringify(modsInfo, null, 2));
+    fs.writeFileSync(modsInfoFile, JSON.stringify(generated, null, 2));
 
     const plan = buildLaunchPlan(this.settings, request.register_password, modsInfoFile);
-    this.pushLog('system', `Starting: ${plan.display}`);
+    this.pushLog('system', `Starting ${plan.display} with ${this.settings.names.length} bot(s)`);
 
     let proc: ChildProcessWithoutNullStreams;
     try {
@@ -267,28 +354,53 @@ export class Manager {
     proc.stdout.on('data', onData('stdout'));
     proc.stderr.on('data', onData('stderr'));
     proc.on('error', (err) => {
-      this.pushLog('system', `Process error: ${err.message}`);
-      this.errorMessage = err.message;
+      if (!this.running?.stopRequestedAt) {
+        this.pushLog('system', `Launch error: ${err.message}`);
+        this.errorMessage = err.message;
+      }
       this.emitStatus();
     });
     proc.on('close', (code, signal) => {
-      this.pushLog('system', `Process exited (code=${code}, signal=${signal ?? 'none'})`);
       const wasRestart = this.restartPending;
+      const intentional = !!this.running?.stopRequestedAt;
       this.running = null;
       this.starting = false;
-      this.secret = null;
+
       if (!wasRestart) {
         this.rows = this.rows.map((r) => (r.state === 'error' ? r : { ...r, state: 'stopped', progress: 1, last_event: 'stopped', time: nowClock() }));
-        if (code !== 0 && code !== null) this.errorMessage = `Exited with code ${code}`;
-        this.statusMessage = 'Run finished.';
+        this.secret = null;
+        this.lastRequest = null;
+        if (!intentional && code !== 0 && code !== null) {
+          this.errorMessage = `ModBot exited unexpectedly (code ${code})`;
+          this.pushLog('system', this.errorMessage);
+        } else {
+          this.statusMessage = intentional ? 'Stopped.' : 'Run finished.';
+          this.pushLog('system', intentional ? 'Run stopped.' : 'Run finished.');
+        }
       }
       this.emitStatus();
+
       if (wasRestart) {
         this.restartPending = false;
-        // re-start with last request isn't stored for safety (password). Ask user to start again.
-        this.statusMessage = 'Restart requested: please press Start again (password is not stored).';
-        this.pushLog('system', this.statusMessage);
-        this.emitStatus();
+        const next = this.lastRequest;
+        if (next) {
+          this.pushLog('system', 'Restarting run…');
+          setTimeout(() => {
+            const result = this.launch(next);
+            if (!result.ok) {
+              this.errorMessage = result.error || 'Restart failed.';
+              this.pushLog('system', this.errorMessage);
+              this.secret = null;
+              this.lastRequest = null;
+              this.emitStatus();
+            }
+          }, 250);
+        } else {
+          this.secret = null;
+          this.statusMessage = 'Restart unavailable: start the run again.';
+          this.pushLog('system', this.statusMessage);
+          this.emitStatus();
+        }
       }
     });
 
@@ -300,24 +412,27 @@ export class Manager {
     if (!this.running) { this.statusMessage = 'No active run to stop.'; this.emitStatus(); return; }
     if (this.running.stopRequestedAt) return;
     this.running.stopRequestedAt = Date.now();
-    this.statusMessage = `${reason}; stopping ${this.running.label}`;
-    this.pushLog('system', this.statusMessage);
+    this.statusMessage = `${reason} — stopping ${this.running.label}`;
+    this.pushLog('system', `Stopping: ${reason}.`);
     try {
-      // negative pid kills the process group (detached)
+      // negative pid signals the whole detached process group (npm + node)
       if (this.running.proc.pid) process.kill(-this.running.proc.pid, 'SIGINT');
     } catch {
-      try { this.running.proc.kill('SIGINT'); } catch { /* ignore */ }
+      try { this.running.proc.kill('SIGINT'); } catch { /* already gone */ }
     }
+    // Closing stdin sends EOF to ModBot's JSON-lines control listener, which
+    // otherwise keeps the child alive after all bots have disconnected.
+    try { this.running.proc.stdin.end(); } catch { /* already closed */ }
     this.emitStatus();
-    setTimeout(() => this.forceStopIfNeeded(), 3000);
+    setTimeout(() => this.forceStopIfNeeded(), 5000);
   }
 
   private forceStopIfNeeded() {
     if (!this.running || this.running.forceSent) return;
     this.running.forceSent = true;
-    this.pushLog('system', 'Force stopping process group.');
+    this.pushLog('system', 'Force stopping process group (graceful stop timed out).');
     try { if (this.running.proc.pid) process.kill(-this.running.proc.pid, 'SIGKILL'); } catch {
-      try { this.running.proc.kill('SIGKILL'); } catch { /* ignore */ }
+      try { this.running.proc.kill('SIGKILL'); } catch { /* already gone */ }
     }
   }
 
@@ -401,8 +516,7 @@ export class Manager {
         this.behaviorReady = false;
         this.behaviorReason = `ModBot tests failed (exit ${code}). Fix ModBot before using behaviors.`;
         this.pushLog('system', this.behaviorReason);
-        // include tail for debugging
-        const tail = out.split(/\r?\n/).slice(-10).join('\n');
+        const tail = out.split(/\r?\n/).map(cleanLine).filter((l) => l && !isNoise(l)).slice(-6).join('\n');
         if (tail.trim()) this.pushLog('system', tail);
       }
       this.emitStatus();
@@ -415,10 +529,9 @@ export class Manager {
     if (this.running) {
       const now = Date.now();
       if (!this.running.stopRequestedAt && now >= this.running.endsAt) {
-        this.pushLog('system', 'Run time limit reached; stopping bots.');
         this.stopAll('Run timer elapsed');
       }
-      if (this.running?.stopRequestedAt && !this.running.forceSent && (now - this.running.stopRequestedAt) > 3000) {
+      if (this.running?.stopRequestedAt && !this.running.forceSent && (now - this.running.stopRequestedAt) > 5000) {
         this.forceStopIfNeeded();
       }
     }
@@ -487,6 +600,9 @@ function buildLaunchPlan(settings: Settings, password: string, modsInfoFile: str
     env.BOT_COUNT = String(settings.names.length);
     env.BOT_USERNAME = settings.names[0];
   }
-  const args = single ? ['run', 'bot'] : ['run', 'fleet'];
-  return { program: 'npm', args, env, display: `npm ${args.join(' ')}` };
+  // Launch the Node script directly instead of through `npm run`. This avoids
+  // npm banners in the log and gives SIGINT/SIGTERM straight to the bot process
+  // so Stop does not need a SIGKILL fallback.
+  const script = single ? 'scripts/run-bot.js' : 'scripts/run-fleet.js';
+  return { program: 'node', args: [script], env, display: `node ${script}` };
 }

@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented here.
 
-## 0.2.0 - 2026-12-20
+## 0.2.0 - 2026-12-22
 
 ### ModBot Manager (Electron)
 
@@ -16,6 +16,17 @@ All notable changes to this project are documented here.
   jar upload, and name generation.
 - Passwords stay in memory, are masked in logs, and are never written to
   config.
+- Rebuilt the UI with a dynamic animated dashboard, live fleet cards, activity
+  sparkline, session ring, quick actions, toast notifications, filterable log
+  console, and responsive layout.
+- Cleaned up live logs: stripped terminal/Minecraft colour codes, removed npm
+  banners, deduplicated repeated bot/fleet events, and fixed severity detection
+  so benign messages are not marked as errors.
+- Launches ModBot directly through Node and closes its stdin control listener on
+  shutdown, so Stop and Restart exit cleanly without a `SIGKILL` fallback.
+- Added a strict Content-Security-Policy, fixed the default mods directory,
+  reused real mod scan metadata for handshakes, and made Restart reuse the
+  in-memory password without writing it to disk.
 - Packaged as `modbot-manager-v0.2.0-linux-x64.zip` with a SHA256 checksum.
 
 ### Project cleanup

@@ -41,11 +41,20 @@ bot.on('kicked', ({ reason }) => log('kicked:', reason))
 bot.on('error', error => log('error:', error.message))
 bot.on('end', reason => log('end:', reason))
 
-startControl({
+const stopControl = startControl({
   getBots: () => [bot],
   names: [bot.options.username],
   input: process.stdin,
   output: process.stdout
 })
 
-process.on('SIGINT', () => bot.quit('bye'))
+function shutdown () {
+  bot.quit('bye')
+  // Release the stdin control listener so SIGINT exits cleanly.
+  stopControl()
+  process.stdin.destroy()
+  setTimeout(() => process.exit(0), 400).unref()
+}
+
+process.on('SIGINT', shutdown)
+process.on('SIGTERM', shutdown)
